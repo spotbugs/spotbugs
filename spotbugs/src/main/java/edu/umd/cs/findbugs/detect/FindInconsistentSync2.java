@@ -38,6 +38,7 @@ import org.apache.bcel.classfile.JavaClass;
 import org.apache.bcel.classfile.Method;
 import org.apache.bcel.generic.ConstantPoolGen;
 import org.apache.bcel.generic.FieldInstruction;
+import org.apache.bcel.generic.InvokeInstruction;
 import org.apache.bcel.generic.IFNONNULL;
 import org.apache.bcel.generic.IFNULL;
 import org.apache.bcel.generic.INVOKESTATIC;
@@ -644,6 +645,7 @@ public class FindInconsistentSync2 implements Detector {
                 boolean isWrite = false;
                 boolean isLocal = false;
                 boolean isNullCheck = false;
+                boolean isImplicitNullCheck = false;
 
                 if (ins instanceof FieldInstruction) {
                     InstructionHandle n = location.getHandle().getNext();
@@ -657,6 +659,23 @@ public class FindInconsistentSync2 implements Detector {
                         continue;
                     }
                     isWrite = ins.getOpcode() == Const.PUTFIELD;
+                    if (!isWrite && n != null) {
+                        Instruction nextInstruction = n.getInstruction();
+
+                        if (nextInstruction instanceof InvokeInstruction
+                                && nextInstruction.getOpcode() != Const.INVOKESTATIC
+                                && nextInstruction.getOpcode() != Const.INVOKEDYNAMIC) {
+
+                            ValueNumberFrame frameAfterField = vnaDataflow.getFactAfterLocation(location);
+
+                            if (frameAfterField.isValid()) {
+                                ValueNumber fieldValue = frameAfterField.getTopValue();
+                                ValueNumber receiverValue = frameAfterField.getInstance(nextInstruction, cpg);
+
+                                isImplicitNullCheck = fieldValue.equals(receiverValue);
+                            }
+                        }
+                    }
                     isLocal = fins.getClassName(cpg).equals(classContext.getJavaClass().getClassName());
                     if (DEBUG) {
                         System.out.println("Handling field access: " + location.getHandle() + " (frame="
@@ -779,6 +798,10 @@ public class FindInconsistentSync2 implements Detector {
                 // programmer's intention
                 if (!(isLocked && isConstructor(method.getName()))) {
                     stats.addAccess(kind);
+
+                    if (isImplicitNullCheck) {
+                        stats.addAccess((isLocked ? LOCKED : UNLOCKED) | NULLCHECK);
+                    }
                 }
 
                 if (isExplicitlyLocked && isLocal) {
