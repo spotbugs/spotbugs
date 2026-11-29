@@ -195,6 +195,14 @@ public interface DataflowAnalysis<Fact> {
 
     public int getLastUpdateTimestamp(Fact fact);
 
+    /**
+     * Return the latest update timestamp of the predecessor fact and any
+     * additional facts used to compute the flow across this edge.
+     */
+    default int getEdgeLastUpdateTimestamp(Edge edge, Fact predecessorFact) {
+        return getLastUpdateTimestamp(predecessorFact);
+    }
+
     public void setLastUpdateTimestamp(Fact fact, int timestamp);
 
     /**

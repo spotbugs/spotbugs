@@ -266,7 +266,7 @@ public class Dataflow<Fact, AnalysisType extends DataflowAnalysis<Fact>> {
 
                         // Get the predecessor result fact
                         Fact predFact = analysis.getResultFact(logicalPred);
-                        int predLastUpdated = analysis.getLastUpdateTimestamp(predFact);
+                        int predLastUpdated = analysis.getEdgeLastUpdateTimestamp(edge, predFact);
                         if (!analysis.isTop(predFact)) {
                             predCount++;
                             if (predLastUpdated >= lastCalculated) {
