@@ -198,6 +198,12 @@ public interface DataflowAnalysis<Fact> {
     /**
      * Return the latest update timestamp of the predecessor fact and any
      * additional facts used to compute the flow across this edge.
+     * <p>
+     * Override this method when {@link #meetInto} reads facts beyond the
+     * predecessor's own fact, such as the successor facts of a loop header.
+     * Include their timestamps so {@link Dataflow} recomputes the edge when
+     * those facts change.
+     * </p>
      */
     default int getEdgeLastUpdateTimestamp(Edge edge, Fact predecessorFact) {
         return getLastUpdateTimestamp(predecessorFact);
