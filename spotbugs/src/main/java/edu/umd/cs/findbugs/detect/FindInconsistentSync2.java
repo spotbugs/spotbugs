@@ -799,8 +799,8 @@ public class FindInconsistentSync2 implements Detector {
                 if (!(isLocked && isConstructor(method.getName()))) {
                     stats.addAccess(kind);
 
-                    if (isImplicitNullCheck) {
-                        stats.addAccess((isLocked ? LOCKED : UNLOCKED) | NULLCHECK);
+                    if (isImplicitNullCheck && isLocked) {
+                        stats.addAccess(LOCKED | NULLCHECK);
                     }
                 }
 

@@ -20,4 +20,12 @@ class Issue3986Test extends AbstractIntegrationTest {
 
         assertBugTypeCount("IS2_INCONSISTENT_SYNC", 1);
     }
+
+    @Test
+    void testUnlockedDereferenceDoesNotSuppressWarning() {
+        performAnalysis("ghIssues/Issue3986UnlockedDereference.class");
+
+        assertBugTypeCount("IS2_INCONSISTENT_SYNC", 1);
+        assertBugAtField("IS2_INCONSISTENT_SYNC", "Issue3986UnlockedDereference", "data");
+    }
 }
