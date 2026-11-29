@@ -45,6 +45,12 @@ import edu.umd.cs.findbugs.classfile.IAnalysisCache;
 import edu.umd.cs.findbugs.classfile.IClassFactory;
 import edu.umd.cs.findbugs.classfile.impl.ClassFactory;
 
+/**
+ * Models a loop with an empty entry block, a branching header, and a body path
+ * that skips a dereference. Checks back-edge invalidation when a successor fact
+ * changes while the header fact stays stable, and exclusion of phis from
+ * literal constant propagation.
+ */
 class LoopHeaderDependenciesTest {
     @BeforeEach
     void setUp() {

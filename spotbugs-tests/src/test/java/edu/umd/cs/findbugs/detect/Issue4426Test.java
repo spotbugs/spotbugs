@@ -1,14 +1,10 @@
 package edu.umd.cs.findbugs.detect;
 
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.anyOf;
 import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.hasItem;
 
 import edu.umd.cs.findbugs.AbstractIntegrationTest;
 import edu.umd.cs.findbugs.BugInstance;
-import edu.umd.cs.findbugs.test.matcher.BugInstanceMatcher;
-import edu.umd.cs.findbugs.test.matcher.BugInstanceMatcherBuilder;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -32,18 +28,15 @@ class Issue4426Test extends AbstractIntegrationTest {
         performAnalysis("ghIssues/issue4426/variant/Exit.class",
                 "ghIssues/issue4426/variant/Exit$Node.class");
 
-        assertThat(getBugCollection(), anyOf(
-                hasItem(npAtDereference("NP_NULL_ON_SOME_PATH", "ghIssues.issue4426.variant.Exit")),
-                hasItem(npAtDereference("NP_ALWAYS_NULL", "ghIssues.issue4426.variant.Exit"))));
+        assertBugInMethodAtLine("NP_NULL_ON_SOME_PATH", "ghIssues.issue4426.variant.Exit", "main", DEREFERENCE_LINE);
     }
 
     @Test
     void testNullAssignedInsideLoopWithArrayLengthCondition() {
         performAnalysis("ghIssues/issue4426/ArrayLengthLoop.class",
                 "ghIssues/issue4426/ArrayLengthLoop$Node.class");
-        assertThat(getBugCollection(), anyOf(
-                hasItem(npAtDereference("NP_NULL_ON_SOME_PATH", "ghIssues.issue4426.ArrayLengthLoop")),
-                hasItem(npAtDereference("NP_ALWAYS_NULL", "ghIssues.issue4426.ArrayLengthLoop"))));
+
+        assertBugInMethodAtLine("NP_NULL_ON_SOME_PATH", "ghIssues.issue4426.ArrayLengthLoop", "main", DEREFERENCE_LINE);
     }
 
     @Test
@@ -94,14 +87,5 @@ class Issue4426Test extends AbstractIntegrationTest {
                 .map(BugInstance::getType)
                 .filter(type -> type.startsWith("NP_"))
                 .toList(), empty());
-    }
-
-    private static BugInstanceMatcher npAtDereference(String bugType, String className) {
-        return new BugInstanceMatcherBuilder()
-                .bugType(bugType)
-                .inClass(className)
-                .inMethod("main")
-                .atLine(DEREFERENCE_LINE)
-                .build();
     }
 }

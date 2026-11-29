@@ -744,12 +744,12 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
             return;
         }
 
-        boolean isBackEdge = isLoopBackEdge(edge);
         ValueNumber knownNonnullOnBranch = null;
         // Edge transfer function
         if (isFactValid(fact)) {
             fact = propagateDerefSetsToMergeInputValues(fact, edge);
-            if (isBackEdge) {
+            boolean loopBackEdge = isLoopBackEdge(edge);
+            if (loopBackEdge) {
                 fact = propagateLoopCarriedConstantDerefs(fact, edge);
             }
             if (invDataflow != null) {
@@ -760,6 +760,7 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
                 }
             }
         }
+        boolean isBackEdge = edge.isBackwardInBytecode();
         Set<Integer> loopExitBranches = ClassContext.getLoopExitBranches(method, methodGen);
         assert loopExitBranches != null;
         boolean sourceIsTopOfLoop = edge.sourceIsTopOfLoop(loopExitBranches);
@@ -1044,6 +1045,8 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
             if (fact.isBottom()) {
                 return null;
             }
+            // TOP branches have not contributed a fact yet. A later successor
+            // update triggers back-edge recomputation through its timestamp.
             if (!fact.isTop()) {
                 facts.add(fact);
             }
