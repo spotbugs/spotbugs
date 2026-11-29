@@ -917,11 +917,10 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
      * At a loop header that loses this information: the exit dereferences the
      * phi node, while the loop body overwrites the local with the constant
      * again, so the body dereferences the constant and not the phi node.
-     * Translating per successor before intersecting is only valid for a
-     * {@link ValueNumber#CONSTANT_VALUE}: every evaluation of the constant
-     * produces the same value, so a dereference of a later assignment is a
-     * dereference of the same value. For any other value a later assignment
-     * may produce a different value, so those are left alone.
+     * Every evaluation of a literal constant produces the same value, so
+     * a dereference after a later assignment applies to that same value.
+     * A phi can inherit {@link ValueNumber#CONSTANT_VALUE} from its inputs
+     * and still represent different values depending on the path taken.
      * </p>
      *
      * @param fact
@@ -945,7 +944,7 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
         for (int i = 0; i < bodyValueNumberFrame.getNumLocals(); i++) {
             ValueNumber constantVN = bodyValueNumberFrame.getValue(i);
             ValueNumber phiVN = headerValueNumberFrame.getValue(i);
-            if (constantVN.equals(phiVN) || !constantVN.hasFlag(ValueNumber.CONSTANT_VALUE)
+            if (constantVN.equals(phiVN) || !isLiteralConstant(constantVN)
                     || !phiVN.hasFlag(ValueNumber.PHI_NODE) || result.isUnconditionallyDereferenced(constantVN)) {
                 continue;
             }
@@ -1060,7 +1059,7 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
         // Edge translation drops dead values. A later assignment of the same
         // constant still dereferences that constant, even if it is dead here.
         for (ValueNumber value : fact.getValueNumbersThatAreUnconditionallyDereferenced()) {
-            if (value.hasFlag(ValueNumber.CONSTANT_VALUE)) {
+            if (isLiteralConstant(value)) {
                 for (Location location : fact.getUnconditionalDerefLocationSet(value)) {
                     translated.addDeref(value, location);
                 }
@@ -1075,6 +1074,10 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
         UnconditionalValueDerefSet result = createFact();
         transfer(edge.getSource(), null, translated, result);
         return result;
+    }
+
+    private static boolean isLiteralConstant(ValueNumber value) {
+        return value.hasFlag(ValueNumber.CONSTANT_VALUE) && !value.hasFlag(ValueNumber.PHI_NODE);
     }
 
     /**
