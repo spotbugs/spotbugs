@@ -47,6 +47,14 @@ class Issue4426Test extends AbstractIntegrationTest {
     }
 
     @Test
+    void testNullAssignedInsideLoopWithStaticCondition() {
+        performAnalysis("ghIssues/issue4426/StaticConditionLoop.class",
+                "ghIssues/issue4426/StaticConditionLoop$Node.class");
+
+        assertBugInMethodAtLine("NP_NULL_ON_SOME_PATH", "ghIssues.issue4426.StaticConditionLoop", "f", 19);
+    }
+
+    @Test
     void testLoopUntilNonNullIsSafe() {
         performAnalysis("ghIssues/issue4426/LoopUntilNonNull.class",
                 "ghIssues/issue4426/LoopUntilNonNull$Node.class");
