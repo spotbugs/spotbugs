@@ -2,9 +2,11 @@ package edu.umd.cs.findbugs.detect;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.anyOf;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
 
 import edu.umd.cs.findbugs.AbstractIntegrationTest;
+import edu.umd.cs.findbugs.BugInstance;
 import edu.umd.cs.findbugs.test.matcher.BugInstanceMatcher;
 import edu.umd.cs.findbugs.test.matcher.BugInstanceMatcherBuilder;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,16 @@ class Issue4426Test extends AbstractIntegrationTest {
             "NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE" }) {
             assertNoBugInMethod(bugType, "ghIssues.issue4426.LoopUntilNonNull", "main");
         }
+    }
+
+    @Test
+    void testNonNullExitWithLiteralNullBackEdgeIsSafe() {
+        performAnalysis("ghIssues/issue4426/LiteralNullBackEdge.class");
+
+        assertThat(getBugCollection().getCollection().stream()
+                .map(BugInstance::getType)
+                .filter(type -> type.startsWith("NP_"))
+                .toList(), empty());
     }
 
     @Test
