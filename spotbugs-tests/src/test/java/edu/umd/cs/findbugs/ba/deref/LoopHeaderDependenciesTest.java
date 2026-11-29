@@ -74,6 +74,7 @@ class LoopHeaderDependenciesTest {
     private static void verifyBackEdgeDereferences(boolean carriesLiteral) throws DataflowAnalysisException {
         CFG cfg = new CFG();
         InstructionList instructions = new InstructionList();
+        BasicBlock headerEntry = cfg.allocate();
         BasicBlock header = addBlock(cfg, instructions);
         BasicBlock body = addBlock(cfg, instructions);
         BasicBlock dereferencesCarriedValue = addBlock(cfg, instructions);
@@ -86,14 +87,15 @@ class LoopHeaderDependenciesTest {
                 instructions, new ConstantPoolGen());
         cfg.setMethodGen(method);
 
-        cfg.createEdge(cfg.getEntry(), header, EdgeTypes.FALL_THROUGH_EDGE);
+        cfg.createEdge(cfg.getEntry(), headerEntry, EdgeTypes.FALL_THROUGH_EDGE);
+        cfg.createEdge(headerEntry, header, EdgeTypes.FALL_THROUGH_EDGE);
         cfg.createEdge(header, body, EdgeTypes.FALL_THROUGH_EDGE);
         cfg.createEdge(header, dereferencesPhi, EdgeTypes.IFCMP_EDGE);
         cfg.createEdge(body, dereferencesCarriedValue, EdgeTypes.FALL_THROUGH_EDGE);
         cfg.createEdge(body, skipsDereference, EdgeTypes.IFCMP_EDGE);
         cfg.createEdge(dereferencesCarriedValue, latch, EdgeTypes.FALL_THROUGH_EDGE);
         cfg.createEdge(dereferencesCarriedValue, cfg.getExit(), EdgeTypes.IFCMP_EDGE);
-        cfg.createEdge(latch, header, EdgeTypes.GOTO_EDGE);
+        cfg.createEdge(latch, headerEntry, EdgeTypes.GOTO_EDGE);
         cfg.createEdge(skipsDereference, cfg.getExit(), EdgeTypes.RETURN_EDGE);
         cfg.createEdge(dereferencesPhi, cfg.getExit(), EdgeTypes.RETURN_EDGE);
 
@@ -114,19 +116,21 @@ class LoopHeaderDependenciesTest {
         when(valueDataflow.getAnalysis()).thenReturn(values);
         when(valueDataflow.getStartFact(any())).thenAnswer(call -> {
             BasicBlock block = call.getArgument(0);
-            return block == header || block == body || block == dereferencesPhi ? phiFrame : carriedValueFrame;
+            return block == headerEntry || block == header || block == body || block == dereferencesPhi ? phiFrame : carriedValueFrame;
         });
         when(valueDataflow.getResultFact(any())).thenAnswer(call -> {
             BasicBlock block = call.getArgument(0);
-            return block == header || block == dereferencesPhi ? phiFrame : carriedValueFrame;
+            return block == headerEntry || block == header || block == dereferencesPhi ? phiFrame : carriedValueFrame;
         });
 
         // Visit the path that skips the dereference after the latch. The body first has
         // a dereference, then loses it when that path is included in the meet.
         List<BasicBlock> order = List.of(cfg.getExit(), dereferencesPhi, dereferencesCarriedValue, body, header,
-                cfg.getEntry(), latch, skipsDereference);
+                headerEntry, cfg.getEntry(), latch, skipsDereference);
+        DepthFirstSearch dfs = new DepthFirstSearch(cfg);
+        dfs.search();
         UnconditionalValueDerefAnalysis analysis = new UnconditionalValueDerefAnalysis(new ReverseDepthFirstSearch(cfg),
-                new DepthFirstSearch(cfg), cfg, method.getMethod(), method, valueDataflow, mock(AssertionMethods.class)) {
+                dfs, cfg, method.getMethod(), method, valueDataflow, mock(AssertionMethods.class)) {
             private boolean firstIteration = true;
 
             @Override
@@ -159,7 +163,7 @@ class LoopHeaderDependenciesTest {
 
             @Override
             public void finishIteration() {
-                assertTrue(getResultFact(header).isEmpty());
+                assertTrue(getResultFact(headerEntry).isEmpty());
                 if (firstIteration) {
                     assertEquals(carriesLiteral, getResultFact(latch).isUnconditionallyDereferenced(carriedValue),
                             "Only a literal can carry this dereference across the back edge");

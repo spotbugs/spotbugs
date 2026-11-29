@@ -80,6 +80,7 @@ import edu.umd.cs.findbugs.ba.vna.AvailableLoad;
 import edu.umd.cs.findbugs.ba.vna.ValueNumber;
 import edu.umd.cs.findbugs.ba.vna.ValueNumberDataflow;
 import edu.umd.cs.findbugs.ba.vna.ValueNumberFrame;
+import edu.umd.cs.findbugs.graph.DFSEdgeTypes;
 import edu.umd.cs.findbugs.util.Values;
 import edu.umd.cs.findbugs.visitclass.Util;
 
@@ -743,11 +744,12 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
             return;
         }
 
+        boolean isBackEdge = isLoopBackEdge(edge);
         ValueNumber knownNonnullOnBranch = null;
         // Edge transfer function
         if (isFactValid(fact)) {
             fact = propagateDerefSetsToMergeInputValues(fact, edge);
-            if (!isExceptionEdge(edge) && edge.isBackwardInBytecode()) {
+            if (isBackEdge) {
                 fact = propagateLoopCarriedConstantDerefs(fact, edge);
             }
             if (invDataflow != null) {
@@ -758,7 +760,6 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
                 }
             }
         }
-        boolean isBackEdge = edge.isBackwardInBytecode();
         Set<Integer> loopExitBranches = ClassContext.getLoopExitBranches(method, methodGen);
         assert loopExitBranches != null;
         boolean sourceIsTopOfLoop = edge.sourceIsTopOfLoop(loopExitBranches);
@@ -1014,7 +1015,7 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
                 Collections.reverse(prefix);
                 return new LoopHeaderPath(prefix, successors);
             }
-            if (successors.isEmpty() || successors.get(0).isBackwardInBytecode()) {
+            if (successors.isEmpty() || isLoopBackEdge(successors.get(0))) {
                 break;
             }
             Edge edge = successors.get(0);
@@ -1166,10 +1167,14 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
         return fact.getLastUpdateTimestamp();
     }
 
+    private boolean isLoopBackEdge(Edge edge) {
+        return getDepthFirstSearch().getDFSEdgeType(edge) == DFSEdgeTypes.BACK_EDGE && !isExceptionEdge(edge);
+    }
+
     @Override
     public int getEdgeLastUpdateTimestamp(Edge edge, UnconditionalValueDerefSet predecessorFact) {
         int timestamp = getLastUpdateTimestamp(predecessorFact);
-        if (isFactValid(predecessorFact) && edge.isBackwardInBytecode() && !isExceptionEdge(edge)) {
+        if (isFactValid(predecessorFact) && isLoopBackEdge(edge)) {
             // Projecting the header's branches reads these facts directly.
             for (Edge branch : getLoopHeaderPath(edge.getTarget()).branches) {
                 timestamp = Math.max(timestamp, getLastUpdateTimestamp(getResultFact(branch.getTarget())));
