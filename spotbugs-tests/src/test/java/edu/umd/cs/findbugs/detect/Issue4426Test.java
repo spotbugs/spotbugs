@@ -61,10 +61,14 @@ class Issue4426Test extends AbstractIntegrationTest {
     void testNonNullExitWithLiteralNullBackEdgeIsSafe() {
         performAnalysis("ghIssues/issue4426/LiteralNullBackEdge.class");
 
-        assertThat(getBugCollection().getCollection().stream()
-                .map(BugInstance::getType)
-                .filter(type -> type.startsWith("NP_"))
-                .toList(), empty());
+        assertNoNullnessWarnings();
+    }
+
+    @Test
+    void testNonNullExitWithPhiOfConstantsIsSafe() {
+        performAnalysis("ghIssues/issue4426/PhiWithConstantInputs.class");
+
+        assertNoNullnessWarnings();
     }
 
     @Test
@@ -75,6 +79,13 @@ class Issue4426Test extends AbstractIntegrationTest {
         for (String bugType : new String[] { "NP_NULL_ON_SOME_PATH", "NP_ALWAYS_NULL", "NP_GUARANTEED_DEREF" }) {
             assertNoBugInMethod(bugType, "ghIssues.issue4426.OverwrittenInLoop", "main");
         }
+    }
+
+    private void assertNoNullnessWarnings() {
+        assertThat(getBugCollection().getCollection().stream()
+                .map(BugInstance::getType)
+                .filter(type -> type.startsWith("NP_"))
+                .toList(), empty());
     }
 
     private static BugInstanceMatcher npAtDereference(String bugType, String className) {
