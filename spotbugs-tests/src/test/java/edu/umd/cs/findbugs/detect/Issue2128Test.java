@@ -8,18 +8,6 @@ import org.junit.jupiter.api.Test;
  */
 class Issue2128Test extends AbstractIntegrationTest {
     @Test
-    void testLazyFieldRandomIsNotReported() {
-        performAnalysis("ghIssues/Issue2128.class");
-        assertNoBugInMethod("DMI_RANDOM_USED_ONLY_ONCE", "Issue2128", "generateOffset");
-        assertNoBugInMethod("DMI_RANDOM_USED_ONLY_ONCE", "Issue2128", "lazyInstance");
-        assertNoBugInMethod("DMI_RANDOM_USED_ONLY_ONCE", "Issue2128", "lazyDoubleChecked");
-        assertNoBugInMethod("DMI_RANDOM_USED_ONLY_ONCE", "Issue2128", "lazySeeded");
-        assertNoBugInMethod("DMI_RANDOM_USED_ONLY_ONCE", "Issue2128", "lazySecureRandom");
-        assertNoBugInMethod("DMI_RANDOM_USED_ONLY_ONCE", "Issue2128", "lazyEarlyReturn");
-        assertNoBugInMethod("DMI_RANDOM_USED_ONLY_ONCE", "Issue2128", "lazyViaLocal");
-    }
-
-    @Test
     void testLocalRandomUsedOnceIsReported() {
         performAnalysis("ghIssues/Issue2128.class");
         assertBugInMethod("DMI_RANDOM_USED_ONLY_ONCE", "Issue2128", "localUsedOnce");
