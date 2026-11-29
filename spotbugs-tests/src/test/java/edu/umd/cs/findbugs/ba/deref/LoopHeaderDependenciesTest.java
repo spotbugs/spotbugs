@@ -1,5 +1,6 @@
 package edu.umd.cs.findbugs.ba.deref;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -62,11 +63,20 @@ class LoopHeaderDependenciesTest {
 
     @Test
     void recomputesBackEdgeWhenSuccessorChangesWithoutChangingHeader() throws DataflowAnalysisException {
+        verifyBackEdgeDereferences(true);
+    }
+
+    @Test
+    void phiWithConstantInputsIsNotTreatedAsALoopCarriedConstant() throws DataflowAnalysisException {
+        verifyBackEdgeDereferences(false);
+    }
+
+    private static void verifyBackEdgeDereferences(boolean carriesLiteral) throws DataflowAnalysisException {
         CFG cfg = new CFG();
         InstructionList instructions = new InstructionList();
         BasicBlock header = addBlock(cfg, instructions);
         BasicBlock body = addBlock(cfg, instructions);
-        BasicBlock dereferencesConstant = addBlock(cfg, instructions);
+        BasicBlock dereferencesCarriedValue = addBlock(cfg, instructions);
         BasicBlock latch = addBlock(cfg, instructions);
         BasicBlock skipsDereference = addBlock(cfg, instructions);
         BasicBlock dereferencesPhi = addBlock(cfg, instructions);
@@ -79,19 +89,24 @@ class LoopHeaderDependenciesTest {
         cfg.createEdge(cfg.getEntry(), header, EdgeTypes.FALL_THROUGH_EDGE);
         cfg.createEdge(header, body, EdgeTypes.FALL_THROUGH_EDGE);
         cfg.createEdge(header, dereferencesPhi, EdgeTypes.IFCMP_EDGE);
-        cfg.createEdge(body, dereferencesConstant, EdgeTypes.FALL_THROUGH_EDGE);
+        cfg.createEdge(body, dereferencesCarriedValue, EdgeTypes.FALL_THROUGH_EDGE);
         cfg.createEdge(body, skipsDereference, EdgeTypes.IFCMP_EDGE);
-        cfg.createEdge(dereferencesConstant, latch, EdgeTypes.FALL_THROUGH_EDGE);
-        cfg.createEdge(dereferencesConstant, cfg.getExit(), EdgeTypes.IFCMP_EDGE);
+        cfg.createEdge(dereferencesCarriedValue, latch, EdgeTypes.FALL_THROUGH_EDGE);
+        cfg.createEdge(dereferencesCarriedValue, cfg.getExit(), EdgeTypes.IFCMP_EDGE);
         cfg.createEdge(latch, header, EdgeTypes.GOTO_EDGE);
         cfg.createEdge(skipsDereference, cfg.getExit(), EdgeTypes.RETURN_EDGE);
         cfg.createEdge(dereferencesPhi, cfg.getExit(), EdgeTypes.RETURN_EDGE);
 
         ValueNumberFactory factory = new ValueNumberFactory();
-        ValueNumber constant = factory.createFreshValue(ValueNumber.CONSTANT_VALUE);
+        int constantPhiFlags = ValueNumber.CONSTANT_VALUE | ValueNumber.PHI_NODE;
+        ValueNumber carriedValue = factory.createFreshValue(carriesLiteral ? ValueNumber.CONSTANT_VALUE : constantPhiFlags);
         ValueNumber phi = factory.createFreshValue(ValueNumber.PHI_NODE);
-        ValueNumberFrame constantFrame = frameWithLocal(constant);
-        ValueNumberFrame phiFrame = frameWithLocal(phi);
+        ValueNumber deadPhi = factory.createFreshValue(constantPhiFlags);
+        // Keep the flagged phi live in a second slot to exercise back-edge
+        // eligibility independently from restoring dead values during projection.
+        ValueNumber otherLocal = carriesLiteral ? factory.createFreshValue() : carriedValue;
+        ValueNumberFrame carriedValueFrame = frameWithLocals(carriedValue, otherLocal);
+        ValueNumberFrame phiFrame = frameWithLocals(phi, otherLocal);
         ValueNumberAnalysis values = mock(ValueNumberAnalysis.class);
         when(values.getFactory()).thenReturn(factory);
         when(values.getNumValuesAllocated()).thenReturn(factory.getNumValuesAllocated());
@@ -99,16 +114,16 @@ class LoopHeaderDependenciesTest {
         when(valueDataflow.getAnalysis()).thenReturn(values);
         when(valueDataflow.getStartFact(any())).thenAnswer(call -> {
             BasicBlock block = call.getArgument(0);
-            return block == header || block == body || block == dereferencesPhi ? phiFrame : constantFrame;
+            return block == header || block == body || block == dereferencesPhi ? phiFrame : carriedValueFrame;
         });
         when(valueDataflow.getResultFact(any())).thenAnswer(call -> {
             BasicBlock block = call.getArgument(0);
-            return block == header || block == dereferencesPhi ? phiFrame : constantFrame;
+            return block == header || block == dereferencesPhi ? phiFrame : carriedValueFrame;
         });
 
         // Visit the path that skips the dereference after the latch. The body first has
-        // a constant dereference, then loses it when that path is included in the meet.
-        List<BasicBlock> order = List.of(cfg.getExit(), dereferencesPhi, dereferencesConstant, body, header,
+        // a dereference, then loses it when that path is included in the meet.
+        List<BasicBlock> order = List.of(cfg.getExit(), dereferencesPhi, dereferencesCarriedValue, body, header,
                 cfg.getEntry(), latch, skipsDereference);
         UnconditionalValueDerefAnalysis analysis = new UnconditionalValueDerefAnalysis(new ReverseDepthFirstSearch(cfg),
                 new DepthFirstSearch(cfg), cfg, method.getMethod(), method, valueDataflow, mock(AssertionMethods.class)) {
@@ -133,8 +148,12 @@ class LoopHeaderDependenciesTest {
             public void transferInstruction(InstructionHandle handle, BasicBlock block, UnconditionalValueDerefSet fact) {
                 if (block == dereferencesPhi) {
                     fact.addDeref(phi, new Location(handle, block));
-                } else if (block == dereferencesConstant) {
-                    fact.addDeref(constant, new Location(handle, block));
+                } else if (block == dereferencesCarriedValue) {
+                    fact.addDeref(carriedValue, new Location(handle, block));
+                } else if (block == body && carriesLiteral && fact.isUnconditionallyDereferenced(carriedValue)) {
+                    fact.addDeref(deadPhi, new Location(handle, block));
+                } else if (block == header) {
+                    assertFalse(fact.isUnconditionallyDereferenced(deadPhi), "Projection restored a dead phi");
                 }
             }
 
@@ -142,7 +161,8 @@ class LoopHeaderDependenciesTest {
             public void finishIteration() {
                 assertTrue(getResultFact(header).isEmpty());
                 if (firstIteration) {
-                    assertTrue(getResultFact(latch).isUnconditionallyDereferenced(constant));
+                    assertEquals(carriesLiteral, getResultFact(latch).isUnconditionallyDereferenced(carriedValue),
+                            "Only a literal can carry this dereference across the back edge");
                     firstIteration = false;
                 }
             }
@@ -150,8 +170,8 @@ class LoopHeaderDependenciesTest {
 
         new Dataflow<>(cfg, analysis).execute();
 
-        assertFalse(analysis.getResultFact(body).isUnconditionallyDereferenced(constant));
-        assertFalse(analysis.getResultFact(latch).isUnconditionallyDereferenced(constant));
+        assertFalse(analysis.getResultFact(body).isUnconditionallyDereferenced(carriedValue));
+        assertFalse(analysis.getResultFact(latch).isUnconditionallyDereferenced(carriedValue));
     }
 
     private static BasicBlock addBlock(CFG cfg, InstructionList instructions) {
@@ -160,9 +180,10 @@ class LoopHeaderDependenciesTest {
         return block;
     }
 
-    private static ValueNumberFrame frameWithLocal(ValueNumber value) {
-        ValueNumberFrame frame = new ValueNumberFrame(1);
-        frame.setValue(0, value);
+    private static ValueNumberFrame frameWithLocals(ValueNumber first, ValueNumber second) {
+        ValueNumberFrame frame = new ValueNumberFrame(2);
+        frame.setValue(0, first);
+        frame.setValue(1, second);
         return frame;
     }
 }
