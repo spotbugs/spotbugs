@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  */
 class Issue4426Test extends AbstractIntegrationTest {
 
-    /** Line of {@code sink += n0.v;} in both sample classes. */
+    /** Line of {@code sink += n0.v;} in the branch and loop samples. */
     private static final int DEREFERENCE_LINE = 12;
 
     @Test
@@ -31,8 +31,17 @@ class Issue4426Test extends AbstractIntegrationTest {
                 "ghIssues/issue4426/variant/Exit$Node.class");
 
         assertThat(getBugCollection(), anyOf(
-                hasItem(npAtDereference("NP_NULL_ON_SOME_PATH")),
-                hasItem(npAtDereference("NP_ALWAYS_NULL"))));
+                hasItem(npAtDereference("NP_NULL_ON_SOME_PATH", "ghIssues.issue4426.variant.Exit")),
+                hasItem(npAtDereference("NP_ALWAYS_NULL", "ghIssues.issue4426.variant.Exit"))));
+    }
+
+    @Test
+    void testNullAssignedInsideLoopWithArrayLengthCondition() {
+        performAnalysis("ghIssues/issue4426/ArrayLengthLoop.class",
+                "ghIssues/issue4426/ArrayLengthLoop$Node.class");
+        assertThat(getBugCollection(), anyOf(
+                hasItem(npAtDereference("NP_NULL_ON_SOME_PATH", "ghIssues.issue4426.ArrayLengthLoop")),
+                hasItem(npAtDereference("NP_ALWAYS_NULL", "ghIssues.issue4426.ArrayLengthLoop"))));
     }
 
     @Test
@@ -56,10 +65,10 @@ class Issue4426Test extends AbstractIntegrationTest {
         }
     }
 
-    private static BugInstanceMatcher npAtDereference(String bugType) {
+    private static BugInstanceMatcher npAtDereference(String bugType, String className) {
         return new BugInstanceMatcherBuilder()
                 .bugType(bugType)
-                .inClass("ghIssues.issue4426.variant.Exit")
+                .inClass(className)
                 .inMethod("main")
                 .atLine(DEREFERENCE_LINE)
                 .build();
