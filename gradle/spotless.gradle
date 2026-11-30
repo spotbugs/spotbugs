@@ -9,7 +9,10 @@ spotless {
   }
   groovyGradle {
     target '**/*.gradle'
-    targetExclude 'lib/**', '.libs/**'
+    // Use '**/' prefixes so that the root project's scan also skips subproject output
+    // directories (e.g. spotbugs/.libs and eclipsePlugin/lib written by copyLibsForEclipse),
+    // otherwise Gradle reports an implicit dependency on those tasks.
+    targetExclude '**/lib/**', '**/.libs/**', '**/build/**', '**/.gradle/**', '**/bin/**'
     greclipse().configProperties("""
       org.eclipse.jdt.core.formatter.alignment_for_logical_operator=48
       org.eclipse.jdt.core.formatter.tabulation.char=space
