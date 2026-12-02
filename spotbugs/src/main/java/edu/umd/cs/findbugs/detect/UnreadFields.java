@@ -124,6 +124,12 @@ public class UnreadFields extends OpcodeStackDetector {
 
     boolean hasNativeMethods;
 
+    /** Lazily computed per class, see {@link #isInitializedBeforeLambdaCreation(XField, Item)}. */
+    private @Nullable LambdaFieldInitialization lambdaFieldInitialization;
+
+    /** Set when {@link #lambdaFieldInitialization} could not be computed for the current class; not retried. */
+    private boolean lambdaFieldInitializationFailed;
+
     boolean isSerializable;
 
     boolean sawSelfCallInConstructor;
@@ -160,6 +166,8 @@ public class UnreadFields extends OpcodeStackDetector {
     @Override
     public void visit(JavaClass obj) {
         data.calledFromConstructors.clear();
+        lambdaFieldInitialization = null;
+        lambdaFieldInitializationFailed = false;
         hasNativeMethods = false;
         sawSelfCallInConstructor = false;
         publicOrProtectedConstructor = false;
@@ -242,6 +250,8 @@ public class UnreadFields extends OpcodeStackDetector {
         data.myFields.clear();
         data.allMyFields.clear();
         data.calledFromConstructors.clear();
+        lambdaFieldInitialization = null;
+        lambdaFieldInitializationFailed = false;
     }
 
     @Override
@@ -752,14 +762,11 @@ public class UnreadFields extends OpcodeStackDetector {
                                 + data.writtenInConstructorFields.contains(f) + " " + data.writtenNonNullFields.contains(f));
                     }
 
-                    ProgramPoint p = new ProgramPoint(this);
-                    Set<ProgramPoint> s = data.assumedNonNull.get(f);
-                    if (s == null) {
-                        s = Collections.singleton(p);
-                    } else {
-                        s = Util.addTo(s, p);
-                    }
-                    data.assumedNonNull.put(f, s);
+                    // Condition (a) for a read in a lambda body; report() moves the point back unless the field is stable
+                    Map<XField, Set<ProgramPoint>> places = isInitializedBeforeLambdaCreation(f, item)
+                            ? data.lambdaAssumedNonNull
+                            : data.assumedNonNull;
+                    addProgramPoint(places, f, new ProgramPoint(this));
                     if (DEBUG) {
                         System.out.println(f + " assumed non-null in " + getFullyQualifiedMethodName());
                     }
@@ -792,6 +799,9 @@ public class UnreadFields extends OpcodeStackDetector {
                 }
             }
             data.writtenFields.add(f);
+            if (seen == Const.PUTFIELD && f.isReferenceType() && !isNeverStable(f) && isPossiblyNullWrite(item)) {
+                data.possiblyNullWrittenFields.add(f);
+            }
 
             boolean definitelyNullValue = item != null && item.isNull();
             boolean writingNull = previousOpcode == Const.ACONST_NULL
@@ -827,6 +837,7 @@ public class UnreadFields extends OpcodeStackDetector {
                 }
                 if (writingNonNull) {
                     data.assumedNonNull.remove(f);
+                    data.lambdaAssumedNonNull.remove(f);
                 }
             } else {
                 data.writtenOutsideOfInitializationFields.add(f);
@@ -902,6 +913,94 @@ public class UnreadFields extends OpcodeStackDetector {
             reflectiveAccessTracker.registerReflectiveInvocation(reflectiveInvocation);
         } else if (DEBUG) {
             System.out.printf("Unresolved invocation of: %s.%s", getClassConstantOperand(), invocation);
+        }
+    }
+
+    /**
+     * A lambda body is compiled into a separate synthetic method, so a read of a field there is not preceded by the write
+     * performed in the method creating the lambda. Check condition (a): the field of {@code this} is initialized with a
+     * value that is not possibly null on every path to every creation of the lambda. Condition (b), the stability of the
+     * field, is checked in {@link #report()}. See {@link LambdaFieldInitialization}.
+     */
+    private boolean isInitializedBeforeLambdaCreation(XField f, Item item) {
+        Method method = getMethod();
+        if (method.isStatic() || !method.getName().startsWith("lambda$") || item.getFieldLoadedFromRegister() != 0
+                || lambdaFieldInitializationFailed) {
+            return false;
+        }
+        try {
+            if (lambdaFieldInitialization == null) {
+                lambdaFieldInitialization = new LambdaFieldInitialization(getClassContext());
+            }
+            return lambdaFieldInitialization.isInitializedAt(method, f);
+        } catch (CheckedAnalysisException | RuntimeException e) {
+            lambdaFieldInitializationFailed = true;
+            lambdaFieldInitialization = null;
+            AnalysisContext.logError("Error computing lambda field initialization for " + getDottedClassName(), e);
+            return false;
+        }
+    }
+
+    /**
+     * @return true if the value written by the current {@code PUTFIELD} is possibly null, in the sense of
+     *         {@link LambdaFieldInitialization#isPossiblyNull(IsNullValue)}; conservatively true if unknown
+     */
+    private boolean isPossiblyNullWrite(OpcodeStack.@Nullable Item item) {
+        if (item == null || item.isNull()) {
+            return true;
+        }
+        Method method = getMethod();
+        if (BCELUtil.isSynthetic(method) && !method.getName().startsWith("lambda$")) {
+            // e.g. access$NNN accessors (bytecode for Java 10 and older) write a raw parameter on behalf of other code
+            return true;
+        }
+        if (item.isNewlyAllocated() || item.getConstant() != null) {
+            return false;
+        }
+        try {
+            IsNullValueDataflow invDataflow = getClassContext().getIsNullValueDataflow(method);
+            IsNullValueFrame iFrame = invDataflow.getAnalysis().getFactAtPC(invDataflow.getCFG(), getPC());
+            return !iFrame.isValid() || LambdaFieldInitialization.isPossiblyNull(iFrame.getTopValue());
+        } catch (CheckedAnalysisException | RuntimeException e) {
+            return true;
+        }
+    }
+
+    /**
+     * @return true if {@link #isStableField(XField)} is false for {@code f} whatever its writes, so tracking possibly null
+     *         writes to it is useless. An unresolved field might turn out to be private, so it is still tracked.
+     */
+    private static boolean isNeverStable(XField f) {
+        return f.isResolved() && (!f.isPrivate() || (f.getAccessFlags() & Const.ACC_TRANSIENT) != 0);
+    }
+
+    private static void addProgramPoint(Map<XField, Set<ProgramPoint>> places, XField f, ProgramPoint p) {
+        Set<ProgramPoint> s = places.get(f);
+        places.put(f, s == null ? Collections.singleton(p) : Util.addTo(s, p));
+    }
+
+    /**
+     * Condition (b): once initialized, the field can never become null again.
+     */
+    private boolean isStableField(XField f) {
+        return f.isResolved() && f.isPrivate() && (f.getAccessFlags() & Const.ACC_TRANSIENT) == 0
+                && !data.possiblyNullWrittenFields.contains(f)
+                && !reflectiveAccessTracker.getWrittenFields().contains(f);
+    }
+
+    /**
+     * Moves the places in lambda bodies back to {@code assumedNonNull} for fields that are not stable. Must run after
+     * {@code reflectiveAccessTracker.resolve()}.
+     */
+    private void moveUnstableLambdaReadsToAssumedNonNull() {
+        for (Map.Entry<XField, Set<ProgramPoint>> entry : data.lambdaAssumedNonNull.entrySet()) {
+            XField f = entry.getKey();
+            if (entry.getValue().isEmpty() || isStableField(f)) {
+                continue;
+            }
+            for (ProgramPoint p : entry.getValue()) {
+                addProgramPoint(data.assumedNonNull, f, p);
+            }
         }
     }
 
@@ -991,6 +1090,7 @@ public class UnreadFields extends OpcodeStackDetector {
         }
 
         reflectiveAccessTracker.resolve();
+        moveUnstableLambdaReadsToAssumedNonNull();
 
         // Don't report anything about ejb3Fields
         HashSet<XField> unknownAnotationAndUnwritten = new HashSet<>(data.unknownAnnotation.keySet());
