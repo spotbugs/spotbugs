@@ -843,15 +843,35 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
                     System.out.println("** Target: " + targetValueNumberFrame);
                 }
 
+                // A value can be held by several slots (e.g. after "b1 = b0").
+                // If one of those slots keeps its value number across the
+                // edge, the value itself reaches the target, so the
+                // dereferences recorded for it there remain valid, even
+                // though another slot holding it is merged into a phi node.
+                Set<ValueNumber> valuesKeptAcrossEdge = new HashSet<>();
+                for (int i = 0; i < slots; i++) {
+                    ValueNumber blockVN = blockValueNumberFrame.getValue(i);
+                    if (blockVN.equals(targetValueNumberFrame.getValue(i))) {
+                        valuesKeptAcrossEdge.add(blockVN);
+                    }
+                }
+
+                Set<ValueNumber> mergeInputValues = new HashSet<>();
                 for (int i = 0; i < slots; i++) {
                     ValueNumber blockVN = blockValueNumberFrame.getValue(i);
                     ValueNumber targetVN = targetValueNumberFrame.getValue(i);
                     if (blockVN.equals(targetVN)) {
                         continue;
                     }
-                    fact.clearDerefSet(blockVN);
+                    if (mergeInputValues.add(blockVN) && !valuesKeptAcrossEdge.contains(blockVN)) {
+                        fact.clearDerefSet(blockVN);
+                    }
                     if (originalFact.isUnconditionallyDereferenced(targetVN)) {
-                        fact.setDerefSet(blockVN, originalFact.getUnconditionalDerefLocationSet(targetVN));
+                        // Add to the locations found through other slots
+                        // holding the same value
+                        for (Location derefLocation : originalFact.getUnconditionalDerefLocationSet(targetVN)) {
+                            fact.addDeref(blockVN, derefLocation);
+                        }
                     }
 
                 } // for all slots
