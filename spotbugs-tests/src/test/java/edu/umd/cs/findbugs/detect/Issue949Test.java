@@ -1,0 +1,85 @@
+package edu.umd.cs.findbugs.detect;
+
+import edu.umd.cs.findbugs.AbstractIntegrationTest;
+import org.junit.jupiter.api.Test;
+
+class Issue949Test extends AbstractIntegrationTest {
+    private static final String BUG_TYPE = "UWF_FIELD_NOT_INITIALIZED_IN_CONSTRUCTOR";
+
+    @Test
+    void testIssue() {
+        performAnalysis("ghIssues/issue949/Issue949.class");
+        assertNoBugType(BUG_TYPE);
+    }
+
+    @Test
+    void testFieldInitializedBeforeLambdaCreation() {
+        performAnalysis("ghIssues/issue949/Issue949NestedLambdaOk.class",
+                "ghIssues/issue949/Issue949BothBranchesOk.class");
+        assertNoBugType(BUG_TYPE);
+    }
+
+    @Test
+    void testFieldNotDefinitelyInitializedBeforeLambdaCreation() {
+        performAnalysis("ghIssues/issue949/Issue949ConditionalWriteBug.class",
+                "ghIssues/issue949/Issue949OtherReceiverBug.class",
+                "ghIssues/issue949/Issue949CallBetweenBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949ConditionalWriteBug", "lambda$set$0", 1);
+        assertBugInMethodCount(BUG_TYPE, "Issue949OtherReceiverBug", "lambda$set$0", 1);
+        assertBugInMethodCount(BUG_TYPE, "Issue949CallBetweenBug", "lambda$set$0", 1);
+    }
+
+    @Test
+    void testStableFieldReadByEscapingLambda() {
+        performAnalysis("ghIssues/issue949/Issue949ReturnedLambdaOk.class",
+                "ghIssues/issue949/Issue949StoredLambdaOk.class");
+        assertNoBugType(BUG_TYPE);
+    }
+
+    /**
+     * Known limitation: creation, then write, then invocation. The lambda only runs after the write, but only the
+     * state at creation is analyzed, so the warning is kept (a false positive, never a false negative).
+     */
+    @Test
+    void testLambdaCreatedBeforeWriteStillWarns() {
+        performAnalysis("ghIssues/issue949/Issue949LambdaBeforeWriteBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949LambdaBeforeWriteBug", "lambda$set$0", 1);
+    }
+
+    @Test
+    void testFieldResetToNullAfterLambdaCreation() {
+        performAnalysis("ghIssues/issue949/Issue949LateResetBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949LateResetBug", "lambda$run$0", 1);
+    }
+
+    @Test
+    void testNullWrittenByNestmate() {
+        performAnalysis("ghIssues/issue949/Issue949NestmateNullWriteBug.class",
+                "ghIssues/issue949/Issue949NestmateNullWriteBug$Clearer.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949NestmateNullWriteBug", "lambda$set$0", 1);
+    }
+
+    @Test
+    void testNullWrittenBySyntheticAccessor() {
+        performAnalysis("../java8/Issue949Accessor.class", "../java8/Issue949Accessor$Clearer.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949Accessor", "lambda$set$0", 1);
+    }
+
+    @Test
+    void testCheckForNullReturnWritten() {
+        performAnalysis("ghIssues/issue949/Issue949CheckForNullWriteBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949CheckForNullWriteBug", "lambda$set$0", 1);
+    }
+
+    @Test
+    void testNonPrivateField() {
+        performAnalysis("ghIssues/issue949/Issue949NonPrivateFieldBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949NonPrivateFieldBug", "lambda$set$0", 1);
+    }
+
+    @Test
+    void testTransientField() {
+        performAnalysis("ghIssues/issue949/Issue949TransientFieldBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949TransientFieldBug", "lambda$set$0", 1);
+    }
+}
