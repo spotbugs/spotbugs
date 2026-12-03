@@ -61,6 +61,15 @@ public class UnreadFieldsData {
 
     final Set<String> classesScanned = new HashSet<>();
 
+    /**
+     * Dotted names of the nestmates of each scanned class that has a nest (Java 11+), including the class itself. A
+     * nestmate can write a private field directly, without a synthetic accessor.
+     */
+    final Map<String, Set<String>> nestMates = new HashMap<>();
+
+    /** Scanned classes whose nestmates could not be determined, e.g. because the nest host is missing. */
+    final Set<String> classesWithUnknownNestMates = new HashSet<>();
+
     final Set<XField> fieldsOfNativeClasses = new HashSet<>();
 
     final Set<XField> reflectiveFields = new HashSet<>();
