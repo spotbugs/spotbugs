@@ -799,7 +799,7 @@ public class UnreadFields extends OpcodeStackDetector {
                 }
             }
             data.writtenFields.add(f);
-            if (seen == Const.PUTFIELD && f.isReferenceType() && !isNeverStable(f) && isPossiblyNullWrite(item)) {
+            if (seen == Const.PUTFIELD && f.isReferenceType() && !isNeverStable(f) && isPossiblyNullWrite(f, item)) {
                 data.possiblyNullWrittenFields.add(f);
             }
 
@@ -942,11 +942,16 @@ public class UnreadFields extends OpcodeStackDetector {
     }
 
     /**
-     * @return true if the value written by the current {@code PUTFIELD} is possibly null, in the sense of
+     * @return true if the value written by the current {@code PUTFIELD} into {@code f} is possibly null, in the sense of
      *         {@link LambdaFieldInitialization#isPossiblyNull(IsNullValue)}; conservatively true if unknown
      */
-    private boolean isPossiblyNullWrite(OpcodeStack.@Nullable Item item) {
+    private boolean isPossiblyNullWrite(XField f, OpcodeStack.@Nullable Item item) {
         if (item == null || item.isNull()) {
+            return true;
+        }
+        if (f.equals(item.getXField())) {
+            // A value loaded from the field itself, e.g. this.f = other.f: it is NN_UNKNOWN, but it is null whenever the
+            // source object has not been initialized yet, so it cannot prove anything about the field.
             return true;
         }
         Method method = getMethod();
