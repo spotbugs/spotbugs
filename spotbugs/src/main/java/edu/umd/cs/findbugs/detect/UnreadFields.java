@@ -63,6 +63,8 @@ import edu.umd.cs.findbugs.SourceLineAnnotation;
 import edu.umd.cs.findbugs.SystemProperties;
 import edu.umd.cs.findbugs.ba.AccessibleEntity;
 import edu.umd.cs.findbugs.ba.AnalysisContext;
+import edu.umd.cs.findbugs.ba.DataflowAnalysisException;
+import edu.umd.cs.findbugs.ba.Location;
 import edu.umd.cs.findbugs.ba.XClass;
 import edu.umd.cs.findbugs.ba.XFactory;
 import edu.umd.cs.findbugs.ba.XField;
@@ -130,6 +132,9 @@ public class UnreadFields extends OpcodeStackDetector {
 
     /** Set when {@link #lambdaFieldInitialization} could not be computed for the current class; not retried. */
     private boolean lambdaFieldInitializationFailed;
+
+    /** Locations of the current method indexed by pc, built on demand by {@link #getTopValueAtPC}; reset per method. */
+    private @Nullable Map<Integer, List<Location>> locationsByPC;
 
     boolean isSerializable;
 
@@ -387,6 +392,7 @@ public class UnreadFields extends OpcodeStackDetector {
         }
         inFlightRFAccessor = null;
         pendingGetField = null;
+        locationsByPC = null;
         saState = 0;
         super.visit(obj);
         int flags = obj.getAccessFlags();
@@ -1031,12 +1037,47 @@ public class UnreadFields extends OpcodeStackDetector {
             return false;
         }
         try {
-            IsNullValueDataflow invDataflow = getClassContext().getIsNullValueDataflow(method);
-            IsNullValueFrame iFrame = invDataflow.getAnalysis().getFactAtPC(invDataflow.getCFG(), getPC());
-            return !iFrame.isValid() || LambdaFieldInitialization.isPossiblyNull(iFrame.getTopValue());
+            IsNullValue value = getTopValueAtPC(getClassContext().getIsNullValueDataflow(method), getPC());
+            return value == null || LambdaFieldInitialization.isPossiblyNull(value);
         } catch (CheckedAnalysisException | RuntimeException e) {
             return true;
         }
+    }
+
+    /**
+     * Equivalent to {@code dataflow.getAnalysis().getFactAtPC(dataflow.getCFG(), pc).getTopValue()}, without scanning the
+     * whole CFG for every call: the locations of the current method are indexed by pc once. As in
+     * {@link edu.umd.cs.findbugs.ba.FrameDataflowAnalysis#getFactAtPC}, the valid frames of all locations with this pc
+     * (e.g. a finally block duplicated by the compiler) are merged, here only for the top of the stack.
+     *
+     * @return the merged value, or null if the merged frame is not valid (no valid frame, or frames of different sizes)
+     */
+    private @Nullable IsNullValue getTopValueAtPC(IsNullValueDataflow dataflow, int pc) throws DataflowAnalysisException {
+        if (locationsByPC == null) {
+            Map<Integer, List<Location>> index = new HashMap<>();
+            for (Location location : dataflow.getCFG().locations()) {
+                index.computeIfAbsent(location.getHandle().getPosition(), k -> new ArrayList<>()).add(location);
+            }
+            locationsByPC = index;
+        }
+        IsNullValue result = null;
+        int numSlots = -1;
+        for (Location location : locationsByPC.getOrDefault(pc, Collections.emptyList())) {
+            IsNullValueFrame frame = dataflow.getAnalysis().getFactAtLocation(location);
+            if (!frame.isValid()) {
+                continue;
+            }
+            if (result == null) {
+                numSlots = frame.getNumSlots();
+                result = frame.getTopValue();
+            } else if (frame.getNumSlots() != numSlots) {
+                // FrameDataflowAnalysis.mergeInto() makes the merge BOTTOM, which is not valid
+                return null;
+            } else {
+                result = IsNullValue.merge(result, frame.getTopValue());
+            }
+        }
+        return result;
     }
 
     /**
