@@ -84,7 +84,8 @@ import edu.umd.cs.findbugs.util.BootstrapMethodsUtil;
  * if it is performed by a synthetic method other than a lambda body (e.g. an {@code access$NNN} accessor);</li>
  * <li>no accessor able to write it is created: {@code findVarHandle}, {@code findSetter},
  * {@code findStaticVarHandle}, {@code findStaticSetter} or a field updater's {@code newUpdater}, wherever the
- * accessor is stored. If the field name is not a constant, every field of the class is affected. Writes through
+ * accessor is stored. If the field name is not a constant, every field of the class is affected; if the class is not
+ * a constant, every field with that name in any class; if neither is a constant, every field. Writes through
  * accessors held in static fields are also tracked by {@link ReflectiveAccessTracker}.</li>
  * </ul>
  * </li>

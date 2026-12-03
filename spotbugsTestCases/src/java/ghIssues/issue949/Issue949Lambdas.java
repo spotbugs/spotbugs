@@ -281,6 +281,21 @@ class Issue949UnknownNameVarHandleBug {
     }
 }
 
+/** A VarHandle created for a class that is not a constant may write a field with this name in any class. */
+class Issue949UnknownClassVarHandleBug {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void reset() throws ReflectiveOperationException {
+        VarHandle h = MethodHandles.lookup().findVarHandle(getClass(), "list", List.class);
+        h.set(this, null);
+    }
+}
+
 /** The field is written in a finally block, which javac duplicates; every copy writes a non-null value. */
 class Issue949FinallyWriteOk {
     private List<String> list;

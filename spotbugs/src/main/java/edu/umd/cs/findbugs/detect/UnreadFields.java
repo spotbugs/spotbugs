@@ -901,20 +901,25 @@ public class UnreadFields extends OpcodeStackDetector {
             return;
         }
         Object fieldClass = stack.getStackItem(classIndex).getConstant();
-        if (!(fieldClass instanceof String)) {
-            return;
-        }
-        String dottedClassName = ClassName.toDottedClassName((String) fieldClass);
         Object fieldName = stack.getStackItem(nameIndex).getConstant();
-        if (fieldName instanceof String) {
-            data.reflectivelyWritableFields.add(dottedClassName + "." + fieldName);
+        boolean knownClass = fieldClass instanceof String;
+        boolean knownName = fieldName instanceof String;
+        if (knownClass && knownName) {
+            data.reflectivelyWritableFields.add(ClassName.toDottedClassName((String) fieldClass) + "." + fieldName);
+        } else if (knownClass) {
+            data.classesWithReflectivelyWritableFields.add(ClassName.toDottedClassName((String) fieldClass));
+        } else if (knownName) {
+            // e.g. findVarHandle(getClass(), "f", ...): a field with this name in any class may be written
+            data.reflectivelyWritableFieldNames.add((String) fieldName);
         } else {
-            data.classesWithReflectivelyWritableFields.add(dottedClassName);
+            data.anyFieldReflectivelyWritable = true;
         }
     }
 
     private boolean isReflectivelyWritable(XField f) {
-        return data.classesWithReflectivelyWritableFields.contains(f.getClassName())
+        return data.anyFieldReflectivelyWritable
+                || data.reflectivelyWritableFieldNames.contains(f.getName())
+                || data.classesWithReflectivelyWritableFields.contains(f.getClassName())
                 || data.reflectivelyWritableFields.contains(f.getClassName() + "." + f.getName());
     }
 

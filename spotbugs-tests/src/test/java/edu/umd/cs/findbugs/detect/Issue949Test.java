@@ -109,6 +109,11 @@ class Issue949Test extends AbstractIntegrationTest {
                 "ghIssues/issue949/Issue949UnknownNameVarHandleBug.class");
         assertBugInMethodCount(BUG_TYPE, "Issue949LocalVarHandleResetBug", "lambda$set$0", 1);
         assertBugInMethodCount(BUG_TYPE, "Issue949UnknownNameVarHandleBug", "lambda$set$0", 1);
+
+        // Analyzed alone: the field name it records makes every "list" field unstable, which would hide whether the
+        // classes above are handled on their own
+        performAnalysis("ghIssues/issue949/Issue949UnknownClassVarHandleBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949UnknownClassVarHandleBug", "lambda$set$0", 1);
     }
 
     /** Writes in finally blocks, which javac duplicates at different pcs: each copy of the write is checked. */
