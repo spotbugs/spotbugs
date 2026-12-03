@@ -232,3 +232,19 @@ class Issue949CopyFromBug {
         this.list = other.list;
     }
 }
+
+/** A nestmate only writes non-null values: when the whole nest is analyzed, the field is stable. */
+class Issue949NestmateNonNullWriteOk {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    class Resetter {
+        void reset() {
+            list = new ArrayList<>();
+        }
+    }
+}

@@ -88,4 +88,18 @@ class Issue949Test extends AbstractIntegrationTest {
         performAnalysis("ghIssues/issue949/Issue949CopyFromBug.class");
         assertBugInMethodCount(BUG_TYPE, "Issue949CopyFromBug", "lambda$set$0", 1);
     }
+
+    /** The nestmate writing null is not analyzed (e.g. it is only on the auxiliary classpath): the warning is kept. */
+    @Test
+    void testNestmateNotAnalyzed() {
+        performAnalysis("ghIssues/issue949/Issue949NestmateNullWriteBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949NestmateNullWriteBug", "lambda$set$0", 1);
+    }
+
+    @Test
+    void testWholeNestAnalyzed() {
+        performAnalysis("ghIssues/issue949/Issue949NestmateNonNullWriteOk.class",
+                "ghIssues/issue949/Issue949NestmateNonNullWriteOk$Resetter.class");
+        assertNoBugType(BUG_TYPE);
+    }
 }
