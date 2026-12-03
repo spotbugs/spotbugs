@@ -111,7 +111,7 @@ class Issue949Test extends AbstractIntegrationTest {
         assertBugInMethodCount(BUG_TYPE, "Issue949UnknownNameVarHandleBug", "lambda$set$0", 1);
     }
 
-    /** Writes in duplicated finally blocks: each copy of the write is checked. */
+    /** Writes in finally blocks, which javac duplicates at different pcs: each copy of the write is checked. */
     @Test
     void testWriteInFinallyBlock() {
         performAnalysis("ghIssues/issue949/Issue949FinallyWriteOk.class",
