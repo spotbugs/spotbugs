@@ -79,6 +79,15 @@ public class UnreadFieldsData {
     /** Dotted names of classes for which such an accessor is created with a field name that is not a constant. */
     final Set<String> classesWithReflectivelyWritableFields = new HashSet<>();
 
+    /**
+     * Field names for which such an accessor is created with a class that is not a constant (e.g. {@code getClass()}): a
+     * field with this name in any class may be written.
+     */
+    final Set<String> reflectivelyWritableFieldNames = new HashSet<>();
+
+    /** Set when such an accessor is created with neither a constant class nor a constant field name: any field may be written. */
+    boolean anyFieldReflectivelyWritable;
+
     final Set<XField> fieldsOfNativeClasses = new HashSet<>();
 
     final Set<XField> reflectiveFields = new HashSet<>();
