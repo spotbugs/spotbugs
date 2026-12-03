@@ -21,6 +21,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Fix analysis errors when dataflow debugging is enabled, caused by dumping dataflow facts before they were computed ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
 - Analysis errors printed to the console now include the cause of the exception ([#1032](https://github.com/spotbugs/spotbugs/issues/1032))
 - Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
+- Fix `EI_EXPOSE_REP`, `EI_EXPOSE_REP2`, `MS_EXPOSE_REP` and `EI_EXPOSE_STATIC_REP2` false negatives when the reference is wrapped to a single-element list and read back, as in `Collections.singletonList(x).get(0)` or `List.of(x).get(0)` ([#4437](https://github.com/spotbugs/spotbugs/issues/4437))
 
 ### Removed
 - Remove premature support for jakarta.annotation.concurrent.* annotations, as no corresponding Jakarta annotation package exists. Concurrency annotations remain supported through JSR-305 and JCIP. ([#4431](https://github.com/spotbugs/spotbugs/pull/4431))

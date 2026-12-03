@@ -87,6 +87,17 @@ public class FindReturnRef extends OpcodeStackDetector {
     private final Map<OpcodeStack.Item, OpcodeStack.Item> arrayParamClones = new HashMap<>();
     private final Map<XField, List<OpcodeStack.Item>> fieldValues = new HashMap<>();
 
+    // Lists created by Collections.singletonList(x) or List.of(x), where x is a field of this class or a parameter
+    private final Map<OpcodeStack.Item, XField> fieldsWrappedToLists = new HashMap<>();
+    private final Map<OpcodeStack.Item, OpcodeStack.Item> paramsWrappedToLists = new HashMap<>();
+    private boolean underWrapToList = false;
+    private XField fieldUnderWrapToList = null;
+    private OpcodeStack.Item paramUnderWrapToList = null;
+    // The value on top of the stack at listElementPC is the only element of such a list, read back with List.get()
+    private XField listElementField = null;
+    private OpcodeStack.Item listElementParam = null;
+    private int listElementPC = -1;
+
     private final BugAccumulator bugAccumulator;
 
     private static final Pattern BUFFER_CLASS_PATTERN = Pattern.compile("Ljava/nio/[A-Za-z]+Buffer;");
@@ -171,6 +182,10 @@ public class FindReturnRef extends OpcodeStackDetector {
             parameterCount++;
         }
 
+        fieldsWrappedToLists.clear();
+        paramsWrappedToLists.clear();
+        listElementPC = -1;
+
         super.visit(obj);
     }
 
@@ -190,11 +205,19 @@ public class FindReturnRef extends OpcodeStackDetector {
         bufferParamUnderDuplication = null;
         bufferFieldUnderArrayAccess = null;
         bufferParamUnderArrayAccess = null;
+        underWrapToList = false;
+        fieldUnderWrapToList = null;
+        paramUnderWrapToList = null;
+
+        boolean listElementOnTop = getPC() == listElementPC;
+        XField elementField = listElementOnTop ? listElementField : null;
+        OpcodeStack.Item elementParam = listElementOnTop ? listElementParam : null;
+        listElementPC = -1;
 
         if (staticMethod && seen == Const.PUTSTATIC && nonPublicFieldOperand()
                 && MutableClasses.mutableSignature(getSigConstantOperand())) {
             OpcodeStack.Item top = stack.getStackItem(0);
-            CaptureKind capture = getPotentialCapture(top);
+            CaptureKind capture = getPotentialCapture(top, elementParam);
             if (capture != CaptureKind.NONE) {
                 bugAccumulator.accumulateBug(
                         new BugInstance(this, "EI_EXPOSE_STATIC_" + (capture == CaptureKind.BUF ? "BUF2" : "REP2"),
@@ -210,7 +233,7 @@ public class FindReturnRef extends OpcodeStackDetector {
                 && MutableClasses.mutableSignature(getSigConstantOperand())) {
             OpcodeStack.Item top = stack.getStackItem(0);
             OpcodeStack.Item target = stack.getStackItem(1);
-            CaptureKind capture = getPotentialCapture(top);
+            CaptureKind capture = getPotentialCapture(top, elementParam);
             if (capture != CaptureKind.NONE && (target.getRegisterNumber() == 0 || isNestedField(target.getXField()))) {
                 bugAccumulator.accumulateBug(
                         new BugInstance(this, "EI_EXPOSE_" + (capture == CaptureKind.BUF ? "BUF2" : "REP2"),
@@ -228,6 +251,9 @@ public class FindReturnRef extends OpcodeStackDetector {
             XField field = item.getXField();
             boolean isBuf = false;
             boolean isArrayClone = false;
+            if (field == null) {
+                field = elementField;
+            }
             if (field == null) {
                 field = arrayFieldClones.get(item);
                 if (field != null) {
@@ -309,11 +335,37 @@ public class FindReturnRef extends OpcodeStackDetector {
                     bufferParamUnderArrayAccess = item;
                 }
             }
+
+            if (seen == Const.INVOKEINTERFACE && "get".equals(method.getName())
+                    && "(I)Ljava/lang/Object;".equals(method.getSignature())
+                    && "java/util/List".equals(method.getSlashedClassName())
+                    && stack.getStackDepth() > 1) {
+                OpcodeStack.Item list = stack.getStackItem(1);
+                listElementField = fieldsWrappedToLists.get(list);
+                listElementParam = paramsWrappedToLists.get(list);
+                if (listElementField != null || listElementParam != null) {
+                    listElementPC = getNextPC();
+                }
+            }
         }
 
         if (seen == Const.INVOKESTATIC) {
             MethodDescriptor method = getMethodDescriptorOperand();
-            if (method == null || !"wrap".equals(method.getName())
+            if (method == null) {
+                return;
+            }
+            if (isSingleElementListFactory(method)) {
+                underWrapToList = true;
+                OpcodeStack.Item arg = stack.getStackItem(0);
+                XField fieldArg = arg.getXField();
+                if (fieldArg != null && !fieldArg.isPublic() && isFieldOf(fieldArg, getClassDescriptor())) {
+                    fieldUnderWrapToList = fieldArg;
+                } else if (arg.isInitialParameter()) {
+                    paramUnderWrapToList = arg;
+                }
+                return;
+            }
+            if (!"wrap".equals(method.getName())
                     || !WRAP_METHOD_SIGNATURE_PATTERN.matcher(method.getSignature()).matches()
                     || !BUFFER_CLASS_PATTERN.matcher(method.getClassDescriptor().getSignature()).matches()) {
                 return;
@@ -328,6 +380,10 @@ public class FindReturnRef extends OpcodeStackDetector {
         }
 
         if (seen == Const.CHECKCAST) {
+            if (listElementOnTop) {
+                // List.get() returns Object, so the element is cast back before it is returned or stored
+                listElementPC = getNextPC();
+            }
             OpcodeStack.Item item = stack.getStackItem(0);
             XField field = arrayFieldClones.get(item);
             if (field != null) {
@@ -397,6 +453,17 @@ public class FindReturnRef extends OpcodeStackDetector {
         }
 
         if (seen == Const.INVOKESTATIC) {
+            if (underWrapToList) {
+                // Items are compared by value, so forget what an earlier list created by the same method contained
+                OpcodeStack.Item list = stack.getStackItem(0);
+                fieldsWrappedToLists.remove(list);
+                paramsWrappedToLists.remove(list);
+                if (fieldUnderWrapToList != null) {
+                    fieldsWrappedToLists.put(list, fieldUnderWrapToList);
+                } else if (paramUnderWrapToList != null) {
+                    paramsWrappedToLists.put(list, paramUnderWrapToList);
+                }
+            }
             if (fieldUnderWrapToBuffer != null) {
                 arrayFieldsWrappedToBuffers.put(stack.getStackItem(0), fieldUnderWrapToBuffer);
             }
@@ -421,9 +488,25 @@ public class FindReturnRef extends OpcodeStackDetector {
         return xField == null || !xField.isPublic();
     }
 
-    private CaptureKind getPotentialCapture(OpcodeStack.Item top) {
+    private static boolean isSingleElementListFactory(MethodDescriptor method) {
+        if (!"(Ljava/lang/Object;)Ljava/util/List;".equals(method.getSignature())) {
+            return false;
+        }
+        String className = method.getSlashedClassName();
+        return "java/util/Collections".equals(className) && "singletonList".equals(method.getName())
+                || "java/util/List".equals(className) && "of".equals(method.getName());
+    }
+
+    /**
+     * @param top the value which is stored into the field
+     * @param elementParam the parameter which <code>top</code> is known to be, because it was wrapped to a single-element
+     *        list and read back from it, or <code>null</code>
+     */
+    private CaptureKind getPotentialCapture(OpcodeStack.Item top, OpcodeStack.Item elementParam) {
         CaptureKind kind = CaptureKind.REP;
-        if (!top.isInitialParameter()) {
+        if (elementParam != null) {
+            top = elementParam;
+        } else if (!top.isInitialParameter()) {
             OpcodeStack.Item newTop = arrayParamClones.get(top);
             if (newTop == null) {
                 // array() returns the backing array, so it is an array (REP) result like clone(), not a buffer.
