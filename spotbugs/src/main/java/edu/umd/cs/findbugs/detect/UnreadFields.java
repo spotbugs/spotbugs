@@ -89,6 +89,7 @@ import edu.umd.cs.findbugs.detect.ReflectiveAccessTracker.AccessType;
 import edu.umd.cs.findbugs.detect.ReflectiveInvocation.Kind;
 import edu.umd.cs.findbugs.internalAnnotations.DottedClassName;
 import edu.umd.cs.findbugs.util.MultiMap;
+import edu.umd.cs.findbugs.util.NestedAccessUtil;
 import edu.umd.cs.findbugs.util.Bag;
 import edu.umd.cs.findbugs.util.ClassName;
 import edu.umd.cs.findbugs.util.Util;
@@ -181,6 +182,7 @@ public class UnreadFields extends OpcodeStackDetector {
             }
         }
         data.classesScanned.add(getDottedClassName());
+        recordNestMates(obj);
         boolean superClassIsObject = Values.DOTTED_JAVA_LANG_OBJECT.equals(obj.getSuperclassName());
         if (getSuperclassName().indexOf('$') >= 0 || getSuperclassName().indexOf('+') >= 0
                 || withinAnonymousClass.matcher(getDottedClassName()).find()) {
@@ -221,6 +223,22 @@ public class UnreadFields extends OpcodeStackDetector {
         // System.out.println(getDottedClassName() + " is serializable: " +
         // isSerializable);
         super.visit(obj);
+    }
+
+    /** Records the nestmates of {@code obj}, used by {@link #isStableField(XField)}. */
+    private void recordNestMates(JavaClass obj) {
+        if (!NestedAccessUtil.hasNest(obj)) {
+            return;
+        }
+        try {
+            Set<String> mates = new HashSet<>();
+            for (String name : NestedAccessUtil.getNestMateClassNames(obj, AnalysisContext.currentAnalysisContext())) {
+                mates.add(ClassName.toDottedClassName(name));
+            }
+            data.nestMates.put(getDottedClassName(), mates);
+        } catch (ClassNotFoundException e) {
+            data.classesWithUnknownNestMates.add(getDottedClassName());
+        }
     }
 
     public static boolean classHasParameter(JavaClass obj) {
@@ -989,8 +1007,21 @@ public class UnreadFields extends OpcodeStackDetector {
      */
     private boolean isStableField(XField f) {
         return f.isResolved() && f.isPrivate() && (f.getAccessFlags() & Const.ACC_TRANSIENT) == 0
+                && areAllWritersAnalyzed(f.getClassName())
                 && !data.possiblyNullWrittenFields.contains(f)
                 && !reflectiveAccessTracker.getWrittenFields().contains(f);
+    }
+
+    /**
+     * @return true if every class that can write a private field of {@code className} without a synthetic accessor,
+     *         i.e. the class itself and its nestmates, has been analyzed
+     */
+    private boolean areAllWritersAnalyzed(@DottedClassName String className) {
+        if (!data.classesScanned.contains(className) || data.classesWithUnknownNestMates.contains(className)) {
+            return false;
+        }
+        Set<String> mates = data.nestMates.get(className);
+        return mates == null || data.classesScanned.containsAll(mates);
     }
 
     /**
