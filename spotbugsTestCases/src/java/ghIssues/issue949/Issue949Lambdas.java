@@ -280,3 +280,40 @@ class Issue949UnknownNameVarHandleBug {
         h.set(this, null);
     }
 }
+
+/** The field is written in a finally block, which javac duplicates; every copy writes a non-null value. */
+class Issue949FinallyWriteOk {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        try {
+            System.out.println(l);
+        } finally {
+            this.list = l;
+        }
+        return () -> this.list.size();
+    }
+}
+
+/** The field is written in a finally block, which javac duplicates; every copy writes a possibly null value. */
+class Issue949FinallyNullWriteBug {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    @CheckForNull
+    protected List<String> find(boolean flag) {
+        return flag ? new ArrayList<>() : null;
+    }
+
+    protected void refresh(boolean flag) {
+        try {
+            System.out.println(flag);
+        } finally {
+            this.list = find(flag);
+        }
+    }
+}

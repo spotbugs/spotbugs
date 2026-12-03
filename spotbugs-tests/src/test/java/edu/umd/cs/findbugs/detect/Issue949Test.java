@@ -110,4 +110,13 @@ class Issue949Test extends AbstractIntegrationTest {
         assertBugInMethodCount(BUG_TYPE, "Issue949LocalVarHandleResetBug", "lambda$set$0", 1);
         assertBugInMethodCount(BUG_TYPE, "Issue949UnknownNameVarHandleBug", "lambda$set$0", 1);
     }
+
+    /** Writes in duplicated finally blocks: each copy of the write is checked. */
+    @Test
+    void testWriteInFinallyBlock() {
+        performAnalysis("ghIssues/issue949/Issue949FinallyWriteOk.class",
+                "ghIssues/issue949/Issue949FinallyNullWriteBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949FinallyWriteOk", "lambda$set$0", 0);
+        assertBugInMethodCount(BUG_TYPE, "Issue949FinallyNullWriteBug", "lambda$set$0", 1);
+    }
 }
