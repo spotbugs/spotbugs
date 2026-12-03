@@ -70,6 +70,15 @@ public class UnreadFieldsData {
     /** Scanned classes whose nestmates could not be determined, e.g. because the nest host is missing. */
     final Set<String> classesWithUnknownNestMates = new HashSet<>();
 
+    /**
+     * Fields, as {@code dotted.ClassName.fieldName}, for which an accessor able to write them (VarHandle, setter
+     * MethodHandle, field updater) is created, wherever that accessor is stored.
+     */
+    final Set<String> reflectivelyWritableFields = new HashSet<>();
+
+    /** Dotted names of classes for which such an accessor is created with a field name that is not a constant. */
+    final Set<String> classesWithReflectivelyWritableFields = new HashSet<>();
+
     final Set<XField> fieldsOfNativeClasses = new HashSet<>();
 
     final Set<XField> reflectiveFields = new HashSet<>();

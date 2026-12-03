@@ -468,6 +468,8 @@ public class UnreadFields extends OpcodeStackDetector {
             inFlightRFAccessor = null;
         }
 
+        recordWritingAccessorCreation(seen);
+
         // ---- Mark instantiations of new reflective accessors ----
 
         if (seen == Const.INVOKESTATIC && "java/util/concurrent/atomic/AtomicReferenceFieldUpdater".equals(getClassConstantOperand())
@@ -866,6 +868,54 @@ public class UnreadFields extends OpcodeStackDetector {
         previousOpcode = seen;
     }
 
+    /**
+     * Records the field written by an accessor created by the current instruction, if any. Unlike
+     * {@link ReflectiveAccessTracker}, which only follows accessors stored in static fields, this does not depend on
+     * where the accessor is stored: it is used by {@link #isStableField(XField)}, which must see every possible write.
+     */
+    private void recordWritingAccessorCreation(int seen) {
+        int classIndex;
+        int nameIndex;
+        if (seen == Const.INVOKESTATIC && "newUpdater".equals(getNameConstantOperand())
+                && ("java/util/concurrent/atomic/AtomicReferenceFieldUpdater".equals(getClassConstantOperand())
+                        || "java/util/concurrent/atomic/AtomicIntegerFieldUpdater".equals(getClassConstantOperand())
+                        || "java/util/concurrent/atomic/AtomicLongFieldUpdater".equals(getClassConstantOperand()))) {
+            // newUpdater(Class tclass, [Class vclass,] String fieldName)
+            classIndex = getNumberArguments(getSigConstantOperand()) - 1;
+            nameIndex = 0;
+        } else if (seen == Const.INVOKEVIRTUAL && "java/lang/invoke/MethodHandles$Lookup".equals(getClassConstantOperand())
+                && isWritingAccessType(lookupAccessType(getNameConstantOperand(), getSigConstantOperand()))) {
+            // findSetter/findVarHandle/findStaticSetter/findStaticVarHandle(Class refc, String name, Class type)
+            classIndex = 2;
+            nameIndex = 1;
+        } else {
+            return;
+        }
+        if (stack.getStackDepth() <= classIndex) {
+            return;
+        }
+        Object fieldClass = stack.getStackItem(classIndex).getConstant();
+        if (!(fieldClass instanceof String)) {
+            return;
+        }
+        String dottedClassName = ClassName.toDottedClassName((String) fieldClass);
+        Object fieldName = stack.getStackItem(nameIndex).getConstant();
+        if (fieldName instanceof String) {
+            data.reflectivelyWritableFields.add(dottedClassName + "." + fieldName);
+        } else {
+            data.classesWithReflectivelyWritableFields.add(dottedClassName);
+        }
+    }
+
+    private boolean isReflectivelyWritable(XField f) {
+        return data.classesWithReflectivelyWritableFields.contains(f.getClassName())
+                || data.reflectivelyWritableFields.contains(f.getClassName() + "." + f.getName());
+    }
+
+    private static boolean isWritingAccessType(@Nullable AccessType accessType) {
+        return accessType == AccessType.SETTER || accessType == AccessType.BOTH;
+    }
+
     /** Returns the access type granted by the given {@code MethodHandles.Lookup} method, or null if it is not a field lookup. */
     private static @Nullable AccessType lookupAccessType(final String methodName, final String signature) {
         switch (methodName) {
@@ -1009,6 +1059,7 @@ public class UnreadFields extends OpcodeStackDetector {
         return f.isResolved() && f.isPrivate() && (f.getAccessFlags() & Const.ACC_TRANSIENT) == 0
                 && areAllWritersAnalyzed(f.getClassName())
                 && !data.possiblyNullWrittenFields.contains(f)
+                && !isReflectivelyWritable(f)
                 && !reflectiveAccessTracker.getWrittenFields().contains(f);
     }
 

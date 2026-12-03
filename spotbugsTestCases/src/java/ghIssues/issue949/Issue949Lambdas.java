@@ -1,5 +1,7 @@
 package ghIssues.issue949;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntSupplier;
@@ -246,5 +248,35 @@ class Issue949NestmateNonNullWriteOk {
         void reset() {
             list = new ArrayList<>();
         }
+    }
+}
+
+/** A VarHandle held in a local variable resets the field to null, so the field is not stable. */
+class Issue949LocalVarHandleResetBug {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void reset() throws ReflectiveOperationException {
+        VarHandle h = MethodHandles.lookup().findVarHandle(Issue949LocalVarHandleResetBug.class, "list", List.class);
+        h.set(this, null);
+    }
+}
+
+/** A VarHandle for a field whose name is not a constant may write any field of the class. */
+class Issue949UnknownNameVarHandleBug {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void reset(String name) throws ReflectiveOperationException {
+        VarHandle h = MethodHandles.lookup().findVarHandle(Issue949UnknownNameVarHandleBug.class, name, List.class);
+        h.set(this, null);
     }
 }

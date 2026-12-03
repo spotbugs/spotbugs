@@ -102,4 +102,12 @@ class Issue949Test extends AbstractIntegrationTest {
                 "ghIssues/issue949/Issue949NestmateNonNullWriteOk$Resetter.class");
         assertNoBugType(BUG_TYPE);
     }
+
+    @Test
+    void testFieldWrittenThroughLocalVarHandle() {
+        performAnalysis("ghIssues/issue949/Issue949LocalVarHandleResetBug.class",
+                "ghIssues/issue949/Issue949UnknownNameVarHandleBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949LocalVarHandleResetBug", "lambda$set$0", 1);
+        assertBugInMethodCount(BUG_TYPE, "Issue949UnknownNameVarHandleBug", "lambda$set$0", 1);
+    }
 }
