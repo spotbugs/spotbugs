@@ -82,4 +82,10 @@ class Issue949Test extends AbstractIntegrationTest {
         performAnalysis("ghIssues/issue949/Issue949TransientFieldBug.class");
         assertBugInMethodCount(BUG_TYPE, "Issue949TransientFieldBug", "lambda$set$0", 1);
     }
+
+    @Test
+    void testFieldCopiedFromOtherInstance() {
+        performAnalysis("ghIssues/issue949/Issue949CopyFromBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949CopyFromBug", "lambda$set$0", 1);
+    }
 }
