@@ -1048,7 +1048,8 @@ public class UnreadFields extends OpcodeStackDetector {
      * Equivalent to {@code dataflow.getAnalysis().getFactAtPC(dataflow.getCFG(), pc).getTopValue()}, without scanning the
      * whole CFG for every call: the locations of the current method are indexed by pc once. As in
      * {@link edu.umd.cs.findbugs.ba.FrameDataflowAnalysis#getFactAtPC}, the valid frames of all locations with this pc
-     * (e.g. a finally block duplicated by the compiler) are merged, here only for the top of the stack.
+     * (e.g. a JSR finally subroutine inlined more than once by the CFG builder) are merged, here only for the top of the
+     * stack.
      *
      * @return the merged value, or null if the merged frame is not valid (no valid frame, or frames of different sizes)
      */
@@ -1094,7 +1095,11 @@ public class UnreadFields extends OpcodeStackDetector {
     }
 
     /**
-     * Condition (b): once initialized, the field can never become null again.
+     * Condition (b): once initialized, the field can never become null again. The field must be resolved, private and
+     * not transient; its declaring class and all of its nestmates must have been analyzed; no analyzed write may store a
+     * possibly null value (see {@link #isPossiblyNullWrite(XField, OpcodeStack.Item)}); and no accessor able to write
+     * it may be created (see {@link #recordWritingAccessorCreation(int)}) or be tracked by
+     * {@link ReflectiveAccessTracker}. Must be called after all classes have been visited.
      */
     private boolean isStableField(XField f) {
         return f.isResolved() && f.isPrivate() && (f.getAccessFlags() & Const.ACC_TRANSIENT) == 0

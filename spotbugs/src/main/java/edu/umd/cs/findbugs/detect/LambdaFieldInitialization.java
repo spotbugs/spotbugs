@@ -74,9 +74,20 @@ import edu.umd.cs.findbugs.util.BootstrapMethodsUtil;
  * <li>(a) on every path to every {@code invokedynamic} creating the lambda, {@code f} of the captured {@code this} has
  * been written with a value that is not {@linkplain #isPossiblyNull(IsNullValue) possibly null}. This class computes
  * (a);</li>
- * <li>(b) {@code f} is stable: it is private, not transient, not written reflectively, and has no possibly null write
- * anywhere in the analyzed code. {@link UnreadFields} checks (b) when reporting, once all classes have been
- * visited.</li>
+ * <li>(b) {@code f} is stable, which {@link UnreadFields} checks when reporting, once all classes have been visited:
+ * <ul>
+ * <li>it is private and not transient;</li>
+ * <li>its declaring class and all of its nestmates (Java 11+) have been analyzed, since a nestmate writes a private
+ * field directly;</li>
+ * <li>no write in the analyzed code stores a possibly null value. A write is possibly null if the value is null or
+ * possibly null for the null-value analysis, if it is loaded from the same field (e.g. {@code this.f = other.f}), or
+ * if it is performed by a synthetic method other than a lambda body (e.g. an {@code access$NNN} accessor);</li>
+ * <li>no accessor able to write it is created: {@code findVarHandle}, {@code findSetter},
+ * {@code findStaticVarHandle}, {@code findStaticSetter} or a field updater's {@code newUpdater}, wherever the
+ * accessor is stored. If the field name is not a constant, every field of the class is affected. Writes through
+ * accessors held in static fields are also tracked by {@link ReflectiveAccessTracker}.</li>
+ * </ul>
+ * </li>
  * </ol>
  * The lambda body runs when the lambda is invoked, which may be much later than its creation. Because of (b), once
  * {@code f} has been initialized no code can make it null again, so it is still non-null whenever the body runs. For the
