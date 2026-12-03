@@ -215,3 +215,20 @@ class Issue949TransientFieldBug implements java.io.Serializable {
         log(() -> this.list.size());
     }
 }
+
+/**
+ * The field is copied from another instance, whose field may still be null: the copy is possibly null, so the field is
+ * not stable.
+ */
+class Issue949CopyFromBug {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void copyFrom(Issue949CopyFromBug other) {
+        this.list = other.list;
+    }
+}
