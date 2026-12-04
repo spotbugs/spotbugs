@@ -1148,25 +1148,25 @@ public class OpcodeStack {
         }
         needToMerge = false;
         boolean stackUpdated = false;
-        boolean wasTop = isTop();
         if (dbc.getPC() == zeroOneComing) {
-            pop();
-            top = false;
-            OpcodeStack.Item item = new Item("I");
-            if (oneMeansNull) {
-                item.setSpecialKind(Item.NONZERO_MEANS_NULL);
-            } else {
-                item.setSpecialKind(Item.ZERO_MEANS_NULL);
-            }
-            item.setPC(dbc.getPC() - 8);
-            item.setCouldBeZero(true);
-
-            push(item);
-
             zeroOneComing = -1;
-            stackUpdated = true;
-            if (DEBUG) {
-                System.out.println("Updated to " + this);
+            if (!isTop()) {
+                pop();
+                OpcodeStack.Item item = new Item("I");
+                if (oneMeansNull) {
+                    item.setSpecialKind(Item.NONZERO_MEANS_NULL);
+                } else {
+                    item.setSpecialKind(Item.ZERO_MEANS_NULL);
+                }
+                item.setPC(dbc.getPC() - 8);
+                item.setCouldBeZero(true);
+
+                push(item);
+
+                stackUpdated = true;
+                if (DEBUG) {
+                    System.out.println("Updated to " + this);
+                }
             }
         } else if (!isTop() && (convertJumpToOneZeroState == 3 || convertJumpToZeroOneState == 3)) {
             pop();
@@ -1203,14 +1203,12 @@ public class OpcodeStack {
                 }
 
             }
-            if (wasTop) {
+            if (isTop()) {
                 lvValues = new ArrayList<>(jumpEntry);
-                if (!stackUpdated) {
-                    if (jumpStackEntry != null) {
-                        stack = new ArrayList<>(jumpStackEntry);
-                    } else {
-                        stack.clear();
-                    }
+                if (jumpStackEntry != null) {
+                    stack = new ArrayList<>(jumpStackEntry);
+                } else {
+                    stack.clear();
                 }
                 setTop(false);
                 return;

@@ -72,4 +72,15 @@ public class Issue4401 {
             System.out.println("Value: " + str);
         }
     }
+
+    public static void checkExclusive(@Nullable Object first, @Nullable Object second) {
+        Preconditions.checkArgument(first != null || second != null, "one of first and second must be set");
+        Preconditions.checkArgument(!(first != null && second != null), "first and second can't both be set");
+    }
+
+    public static void checkExclusiveKnownNull(@Nullable Object first, @Nullable Object second) {
+        if (first == null) {
+            Preconditions.checkArgument(!(first != null && second != null), "first and second can't both be set");
+        }
+    }
 }

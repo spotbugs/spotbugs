@@ -10,6 +10,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 
 ### Fixed
 - Fix `NP_NULL_INSTANCEOF` false positive on directly accessed final fields initialized after a short-circuit null check in the constructor ([#4401](https://github.com/spotbugs/spotbugs/issues/4401))
+- Fix `IL_INFINITE_LOOP` false positives for loops with floating-point comparisons ([#4435](https://github.com/spotbugs/spotbugs/pull/4435))
 - Dataflow no longer enables debug output automatically when an analysis exceeds the iteration threshold; detailed output now appears only when `dataflow.debug` is enabled explicitly ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
 - Fix `Iterative jump info didn't converge` analysis errors in loops that null-check a local variable and assign `null` to it ([#4419](https://github.com/spotbugs/spotbugs/issues/4419))
 - Fix `DB_DUPLICATE_BRANCHES` false negatives for identical inner if/else branches nested in an outer then branch ([#4436](https://github.com/spotbugs/spotbugs/issues/4436))
@@ -19,6 +20,8 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Fix `AT_NONATOMIC_OPERATIONS_ON_SHARED_VARIABLE`, `AT_STALE_THREAD_WRITE_OF_PRIMITIVE` and `AT_NONATOMIC_64BIT_PRIMITIVE` false positives on the fields of a non-static inner or anonymous class of a multi-threaded class, such as the cursor of an iterator ([#4398](https://github.com/spotbugs/spotbugs/issues/4398))
 - Fix the bug rank of plugins without their own `bugrank.txt`, such as find-sec-bugs: with `spotbugs.jar` on the class path (e.g. command line, Maven) the ranks of the core plugin were applied to them twice. Their bugs are now ranked like core bugs of the same category, e.g. `SECURITY` 5 instead of 10, so bugs which `-maxRank` or the default rank threshold of 20 used to hide are reported ([spotbugs-maven-plugin#144](https://github.com/spotbugs/spotbugs-maven-plugin/issues/144))
 - Fix analysis errors when dataflow debugging is enabled, caused by dumping dataflow facts before they were computed ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
+- Analysis errors printed to the console now include the cause of the exception ([#1032](https://github.com/spotbugs/spotbugs/issues/1032))
+- Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
 
 ### Removed
 - Remove premature support for jakarta.annotation.concurrent.* annotations, as no corresponding Jakarta annotation package exists. Concurrency annotations remain supported through JSR-305 and JCIP. ([#4431](https://github.com/spotbugs/spotbugs/pull/4431))
