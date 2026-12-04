@@ -331,4 +331,15 @@ class Issue949Test extends AbstractIntegrationTest {
         assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
         assertBugInMethodAtLine(BUG_TYPE, "Issue949NullCheckBeforeLambdaBug", "lambda$print$0", 172);
     }
+
+    /**
+     * The field is reset to the value of another field of unknown nullness, which may itself be uninitialized: the field
+     * is not stable.
+     */
+    @Test
+    void testFieldCopiedFromOtherField() {
+        performAnalysis("ghIssues/issue949/Issue949CopyFromOtherFieldBug.class");
+        assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
+        assertBugInMethodAtLine(BUG_TYPE, "Issue949CopyFromOtherFieldBug", "lambda$set$0", 188);
+    }
 }

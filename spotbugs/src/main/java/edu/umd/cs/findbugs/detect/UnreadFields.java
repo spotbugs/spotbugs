@@ -1044,9 +1044,9 @@ public class UnreadFields extends OpcodeStackDetector {
         if (item == null || item.isNull()) {
             return true;
         }
-        if (f.equals(item.getXField())) {
-            // A value loaded from the field itself, e.g. this.f = other.f: it is NN_UNKNOWN, but it is null whenever the
-            // source object has not been initialized yet, so it cannot prove anything about the field.
+        if (item.getXField() != null) {
+            // A value loaded from a field (GETFIELD or GETSTATIC), e.g. this.f = other.f or this.f = this.backup: it is
+            // NN_UNKNOWN, but the source field may itself never have been initialized, so it cannot prove anything.
             return true;
         }
         Method method = getMethod();
