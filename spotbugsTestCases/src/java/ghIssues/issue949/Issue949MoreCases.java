@@ -196,3 +196,29 @@ class Issue949CopyFromOtherFieldBug {
         this.list = this.backup;
     }
 }
+
+/**
+ * The field is reset to the value of another field of unknown nullness, but only after a null check: the copy is not
+ * null, so the field is stable.
+ */
+class Issue949CheckedCopyFromOtherFieldOk {
+    private List<String> list;
+
+    private List<String> backup;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void setBackup(List<String> b) {
+        this.backup = b;
+    }
+
+    protected void restore() {
+        List<String> saved = backup;
+        if (saved != null) {
+            this.list = saved;
+        }
+    }
+}

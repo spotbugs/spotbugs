@@ -825,7 +825,7 @@ public class UnreadFields extends OpcodeStackDetector {
                 }
             }
             data.writtenFields.add(f);
-            if (seen == Const.PUTFIELD && f.isReferenceType() && !isNeverStable(f) && isPossiblyNullWrite(f, item)) {
+            if (seen == Const.PUTFIELD && f.isReferenceType() && !isNeverStable(f) && isPossiblyNullWrite(item)) {
                 data.possiblyNullWrittenFields.add(f);
             }
 
@@ -1037,16 +1037,12 @@ public class UnreadFields extends OpcodeStackDetector {
     }
 
     /**
-     * @return true if the value written by the current {@code PUTFIELD} into {@code f} is possibly null, in the sense of
-     *         {@link IsNullValue#mightBeNullIncludingComplicatedPaths()}; conservatively true if unknown
+     * @return true if the value written by the current {@code PUTFIELD} is possibly null, in the sense of
+     *         {@link IsNullValue#mightBeNullIncludingComplicatedPaths()}, or if it is loaded from a field and not known to
+     *         be non-null; conservatively true if unknown
      */
-    private boolean isPossiblyNullWrite(XField f, OpcodeStack.@Nullable Item item) {
+    private boolean isPossiblyNullWrite(OpcodeStack.@Nullable Item item) {
         if (item == null || item.isNull()) {
-            return true;
-        }
-        if (item.getXField() != null) {
-            // A value loaded from a field (GETFIELD or GETSTATIC), e.g. this.f = other.f or this.f = this.backup: it is
-            // NN_UNKNOWN, but the source field may itself never have been initialized, so it cannot prove anything.
             return true;
         }
         Method method = getMethod();
@@ -1057,12 +1053,26 @@ public class UnreadFields extends OpcodeStackDetector {
         if (item.isNewlyAllocated() || item.getConstant() != null) {
             return false;
         }
+        IsNullValue value;
         try {
-            IsNullValue value = getTopValueAtPC(getClassContext().getIsNullValueDataflow(method), getPC());
-            return value == null || value.mightBeNullIncludingComplicatedPaths();
+            value = getTopValueAtPC(getClassContext().getIsNullValueDataflow(method), getPC());
         } catch (CheckedAnalysisException | RuntimeException e) {
             return true;
         }
+        if (value == null) {
+            // no valid frame at this pc
+            return true;
+        }
+        if (value.isDefinitelyNotNull()) {
+            // e.g. checked for null before the write: if (saved != null) { this.f = saved; }
+            return false;
+        }
+        if (item.getXField() != null) {
+            // A value loaded from a field (GETFIELD or GETSTATIC), e.g. this.f = other.f or this.f = this.backup: it is
+            // NN_UNKNOWN, but the source field may itself never have been initialized, so it cannot prove anything.
+            return true;
+        }
+        return value.mightBeNullIncludingComplicatedPaths();
     }
 
     /**
@@ -1118,7 +1128,7 @@ public class UnreadFields extends OpcodeStackDetector {
     /**
      * Condition (b): once initialized, the field can never become null again. The field must be resolved, private and
      * not transient; its declaring class and all of its nestmates must have been analyzed; no analyzed write may store a
-     * possibly null value (see {@link #isPossiblyNullWrite(XField, OpcodeStack.Item)}); and no accessor able to write
+     * possibly null value (see {@link #isPossiblyNullWrite(OpcodeStack.Item)}); and no accessor able to write
      * it may be created (see {@link #recordWritingAccessorCreation(int)}) or be tracked by
      * {@link ReflectiveAccessTracker}. Must be called after all classes have been visited.
      */

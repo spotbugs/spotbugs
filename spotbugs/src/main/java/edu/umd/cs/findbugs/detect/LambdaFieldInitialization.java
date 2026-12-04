@@ -81,9 +81,10 @@ import edu.umd.cs.findbugs.util.ClassName;
  * <li>its declaring class and all of its nestmates (Java 11+) have been analyzed, since a nestmate writes a private
  * field directly;</li>
  * <li>no write in the analyzed code stores a possibly null value. A write is possibly null if the value is null or
- * possibly null for the null-value analysis, if it is loaded from a field (e.g. {@code this.f = other.f} or
- * {@code this.f = this.backup}, since the source field may never have been initialized), or if it is performed by a
- * synthetic method other than a lambda body (e.g. an {@code access$NNN} accessor);</li>
+ * possibly null for the null-value analysis, if it is loaded from a field and not known to be non-null (e.g.
+ * {@code this.f = other.f} or {@code this.f = this.backup}, since the source field may never have been initialized,
+ * unlike a copy checked for null before the write), or if it is performed by a synthetic method other than a lambda
+ * body (e.g. an {@code access$NNN} accessor);</li>
  * <li>no accessor able to write it is created: {@code findVarHandle}, {@code findSetter},
  * {@code findStaticVarHandle}, {@code findStaticSetter} or a field updater's {@code newUpdater}, wherever the
  * accessor is stored. If the field name is not a constant, every field of the class is affected; if the class is not
