@@ -102,10 +102,6 @@ final class LambdaFieldInitialization {
 
     private final ClassContext classContext;
 
-    private final JavaClass javaClass;
-
-    private final ConstantPoolGen cpg;
-
     /** Creation sites of each lambda method of this class, keyed by name + signature. */
     private final Map<String, List<CreationSite>> creationSites = new HashMap<>();
 
@@ -129,9 +125,8 @@ final class LambdaFieldInitialization {
 
     LambdaFieldInitialization(ClassContext classContext) throws CFGBuilderException {
         this.classContext = classContext;
-        this.javaClass = classContext.getJavaClass();
-        this.cpg = classContext.getConstantPoolGen();
-        collectCreationSites();
+        JavaClass javaClass = classContext.getJavaClass();
+        collectCreationSites(javaClass);
     }
 
     /**
@@ -156,7 +151,7 @@ final class LambdaFieldInitialization {
         return name + signature;
     }
 
-    private void collectCreationSites() throws CFGBuilderException {
+    private void collectCreationSites(JavaClass javaClass) throws CFGBuilderException {
         String slashedClassName = javaClass.getClassName().replace('.', '/');
         ConstantPool cp = javaClass.getConstantPool();
         for (Method method : javaClass.getMethods()) {
@@ -171,7 +166,7 @@ final class LambdaFieldInitialization {
                 }
                 ConstantInvokeDynamic constDyn = cp.getConstant(((INVOKEDYNAMIC) ins).getIndex());
                 int bootstrapIndex = constDyn.getBootstrapMethodAttrIndex();
-                if (!isLambdaMetafactory(bootstrapIndex)) {
+                if (!isLambdaMetafactory(javaClass, bootstrapIndex)) {
                     continue;
                 }
                 for (MethodDescriptor target : BootstrapMethodsUtil.getInvokedMethodTargets(javaClass, bootstrapIndex, cp)) {
@@ -185,7 +180,7 @@ final class LambdaFieldInitialization {
         }
     }
 
-    private boolean isLambdaMetafactory(int bootstrapIndex) {
+    private static boolean isLambdaMetafactory(JavaClass javaClass, int bootstrapIndex) {
         ConstantPool cp = javaClass.getConstantPool();
         for (Attribute attr : javaClass.getAttributes()) {
             if (attr instanceof BootstrapMethods) {
@@ -253,7 +248,7 @@ final class LambdaFieldInitialization {
             ValueNumberDataflow vna = classContext.getValueNumberDataflow(site.creator);
             ValueNumberFrame vnaFrame = vna.getFactAtLocation(site.location);
             Instruction ins = site.location.getHandle().getInstruction();
-            int consumed = ins.consumeStack(cpg);
+            int consumed = ins.consumeStack(classContext.getConstantPoolGen());
             if (!vnaFrame.isValid() || consumed <= 0 || consumed > vnaFrame.getStackDepth()) {
                 return Set.of();
             }
@@ -271,7 +266,7 @@ final class LambdaFieldInitialization {
     private Dataflow<FieldWrites, Analysis> getDataflow(Method method) throws CFGBuilderException, DataflowAnalysisException {
         Dataflow<FieldWrites, Analysis> dataflow = dataflows.get(method);
         if (dataflow == null) {
-            Analysis analysis = new Analysis(method, getEntryFact(method));
+            Analysis analysis = new Analysis(method, classContext.getConstantPoolGen(), getEntryFact(method));
             dataflow = new Dataflow<>(classContext.getCFG(method), analysis);
             dataflow.execute();
             dataflows.put(method, dataflow);
@@ -300,11 +295,14 @@ final class LambdaFieldInitialization {
     private final class Analysis extends ForwardDataflowAnalysis<FieldWrites> {
         private final Method method;
 
+        private final ConstantPoolGen cpg;
+
         private final Set<FieldDescriptor> entry;
 
-        Analysis(Method method, Set<FieldDescriptor> entry) throws CFGBuilderException {
+        Analysis(Method method, ConstantPoolGen cpg, Set<FieldDescriptor> entry) throws CFGBuilderException {
             super(classContext.getDepthFirstSearch(method));
             this.method = method;
+            this.cpg = cpg;
             this.entry = entry;
         }
 
