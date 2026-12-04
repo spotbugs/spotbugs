@@ -62,6 +62,7 @@ import edu.umd.cs.findbugs.ba.vna.ValueNumberFrame;
 import edu.umd.cs.findbugs.classfile.FieldDescriptor;
 import edu.umd.cs.findbugs.classfile.MethodDescriptor;
 import edu.umd.cs.findbugs.util.BootstrapMethodsUtil;
+import edu.umd.cs.findbugs.util.ClassName;
 
 /**
  * Computes which instance fields of {@code this} are definitely initialized before a lambda of the class is created.
@@ -142,7 +143,7 @@ final class LambdaFieldInitialization {
     }
 
     private void collectCreationSites(JavaClass javaClass) throws CFGBuilderException {
-        String slashedClassName = javaClass.getClassName().replace('.', '/');
+        String slashedClassName = ClassName.toSlashedClassName(javaClass.getClassName());
         ConstantPool cp = javaClass.getConstantPool();
         for (Method method : javaClass.getMethods()) {
             if (method.getCode() == null) {
