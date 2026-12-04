@@ -1038,7 +1038,7 @@ public class UnreadFields extends OpcodeStackDetector {
 
     /**
      * @return true if the value written by the current {@code PUTFIELD} into {@code f} is possibly null, in the sense of
-     *         {@link LambdaFieldInitialization#isPossiblyNull(IsNullValue)}; conservatively true if unknown
+     *         {@link IsNullValue#mightBeNullIncludingComplicatedPaths()}; conservatively true if unknown
      */
     private boolean isPossiblyNullWrite(XField f, OpcodeStack.@Nullable Item item) {
         if (item == null || item.isNull()) {
@@ -1059,7 +1059,7 @@ public class UnreadFields extends OpcodeStackDetector {
         }
         try {
             IsNullValue value = getTopValueAtPC(getClassContext().getIsNullValueDataflow(method), getPC());
-            return value == null || LambdaFieldInitialization.isPossiblyNull(value);
+            return value == null || value.mightBeNullIncludingComplicatedPaths();
         } catch (CheckedAnalysisException | RuntimeException e) {
             return true;
         }
