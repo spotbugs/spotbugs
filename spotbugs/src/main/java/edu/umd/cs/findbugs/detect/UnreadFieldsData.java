@@ -38,6 +38,15 @@ import edu.umd.cs.findbugs.util.MultiMap;
 public class UnreadFieldsData {
     final Map<XField, Set<ProgramPoint>> assumedNonNull = new HashMap<>();
 
+    /**
+     * Places in lambda bodies where a field is assumed non-null, but the field is definitely initialized before the lambda
+     * is created. They are moved to {@link #assumedNonNull} in {@code report()} unless the field is stable.
+     */
+    final Map<XField, Set<ProgramPoint>> lambdaAssumedNonNull = new HashMap<>();
+
+    /** Instance fields with at least one write of a value that is possibly null. */
+    final Set<XField> possiblyNullWrittenFields = new HashSet<>();
+
     final Map<XField, ProgramPoint> threadLocalAssignedInConstructor = new HashMap<>();
 
     final Set<XField> nullTested = new HashSet<>();
@@ -51,6 +60,33 @@ public class UnreadFieldsData {
     final Set<String> hasNonAbstractSubClass = new HashSet<>();
 
     final Set<String> classesScanned = new HashSet<>();
+
+    /**
+     * Dotted names of the nestmates of each scanned class that has a nest (Java 11+), including the class itself. A
+     * nestmate can write a private field directly, without a synthetic accessor.
+     */
+    final Map<String, Set<String>> nestMates = new HashMap<>();
+
+    /** Scanned classes whose nestmates could not be determined, e.g. because the nest host is missing. */
+    final Set<String> classesWithUnknownNestMates = new HashSet<>();
+
+    /**
+     * Fields, as {@code dotted.ClassName.fieldName}, for which an accessor able to write them (VarHandle, setter
+     * MethodHandle, field updater, reflected {@code Field}) is created, wherever that accessor is stored.
+     */
+    final Set<String> reflectivelyWritableFields = new HashSet<>();
+
+    /** Dotted names of classes for which such an accessor is created with a field name that is not a constant. */
+    final Set<String> classesWithReflectivelyWritableFields = new HashSet<>();
+
+    /**
+     * Field names for which such an accessor is created with a class that is not a constant (e.g. {@code getClass()}): a
+     * field with this name in any class may be written.
+     */
+    final Set<String> reflectivelyWritableFieldNames = new HashSet<>();
+
+    /** Set when such an accessor is created with neither a constant class nor a constant field name: any field may be written. */
+    boolean anyFieldReflectivelyWritable;
 
     final Set<XField> fieldsOfNativeClasses = new HashSet<>();
 
