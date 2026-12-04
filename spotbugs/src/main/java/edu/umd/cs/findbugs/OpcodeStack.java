@@ -138,6 +138,13 @@ public class OpcodeStack {
     private static final boolean DEBUG2 = DEBUG;
 
     private static final Map<Pair<String, String>, String> IMMUTABLE_RETURNER_MAP = new HashMap<>();
+
+    /**
+     * Maps each unmodifiable collection of {@link #IMMUTABLE_RETURNER_MAP} to the one of the same kind (List, Set or Map)
+     * returned by {@code List.of()}, {@code Set.of()} or {@code Map.of()}.
+     */
+    private static final Map<String, String> UNMODIFIABLE_COLLECTION_KINDS = new HashMap<>();
+
     static {
         IMMUTABLE_RETURNER_MAP.put(Pair.of(JAVA_UTIL_COLLECTIONS, "emptyList"), "Ljava/util/Collections$EmptyList;");
         IMMUTABLE_RETURNER_MAP.put(Pair.of(JAVA_UTIL_COLLECTIONS, "emptyMap"), "Ljava/util/Collections$EmptyMap;");
@@ -171,21 +178,12 @@ public class OpcodeStack {
 
         IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_SET, "of"), "Ljava/util/ImmutableCollections$AbstractImmutableSet;");
         IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_SET, "copyOf"), "Ljava/util/ImmutableCollections$AbstractImmutableSet;");
-    }
 
-    /**
-     * Maps each unmodifiable collection of {@link #IMMUTABLE_RETURNER_MAP} to the one of the same kind (List, Set or Map)
-     * returned by {@code List.of()}, {@code Set.of()} or {@code Map.of()}.
-     */
-    private static final Map<String, String> UNMODIFIABLE_COLLECTION_KINDS = new HashMap<>();
-    static {
-        for (String collection : List.of(Values.SLASHED_JAVA_UTIL_LIST, Values.SLASHED_JAVA_UTIL_SET, Values.SLASHED_JAVA_UTIL_MAP)) {
-            String kind = IMMUTABLE_RETURNER_MAP.get(Pair.of(collection, "of"));
-            // the class names of these collections end with List, Set or Map
-            String suffix = collection.substring(collection.lastIndexOf('/') + 1) + ";";
+        for (String kind : List.of("List", "Set", "Map")) {
+            String unmodifiable = IMMUTABLE_RETURNER_MAP.get(Pair.of("java/util/" + kind, "of"));
             for (String signature : IMMUTABLE_RETURNER_MAP.values()) {
-                if (signature.endsWith(suffix)) {
-                    UNMODIFIABLE_COLLECTION_KINDS.put(signature, kind);
+                if (signature.endsWith(kind + ";")) {
+                    UNMODIFIABLE_COLLECTION_KINDS.put(signature, unmodifiable);
                 }
             }
         }
