@@ -72,7 +72,7 @@ import edu.umd.cs.findbugs.util.BootstrapMethodsUtil;
  * read is excluded only if both conditions hold:
  * <ol>
  * <li>(a) on every path to every {@code invokedynamic} creating the lambda, {@code f} of the captured {@code this} has
- * been written with a value that is not {@linkplain #isPossiblyNull(IsNullValue) possibly null}. This class computes
+ * been written with a value that is not {@linkplain IsNullValue#mightBeNullIncludingComplicatedPaths() possibly null}. This class computes
  * (a);</li>
  * <li>(b) {@code f} is stable, which {@link UnreadFields} checks when reporting, once all classes have been visited:
  * <ul>
@@ -127,16 +127,6 @@ final class LambdaFieldInitialization {
         this.classContext = classContext;
         JavaClass javaClass = classContext.getJavaClass();
         collectCreationSites(javaClass);
-    }
-
-    /**
-     * The predicate used both for (a) and for (b). Unlike {@link IsNullValue#mightBeNull()} it also treats values that are
-     * null on a complicated path (NCP2, NCP3) as possibly null: here it is used to prove that a warning may be
-     * suppressed, so ignoring them would hide real problems. Unknown values ({@code NN_UNKNOWN}, e.g. parameters) are not
-     * possibly null, consistently with how {@link UnreadFields} treats them elsewhere.
-     */
-    static boolean isPossiblyNull(IsNullValue value) {
-        return value.mightBeNull() || value.isNullOnComplicatedPath23();
     }
 
     /**
@@ -381,7 +371,7 @@ final class LambdaFieldInitialization {
                 }
                 IsNullValueDataflow inv = classContext.getIsNullValueDataflow(method);
                 IsNullValueFrame invFrame = inv.getFactAtLocation(location);
-                return invFrame.isValid() && !isPossiblyNull(invFrame.getTopValue());
+                return invFrame.isValid() && !invFrame.getTopValue().mightBeNullIncludingComplicatedPaths();
             } catch (CFGBuilderException e) {
                 return false;
             }
