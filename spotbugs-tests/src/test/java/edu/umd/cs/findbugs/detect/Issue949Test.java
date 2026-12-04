@@ -236,4 +236,99 @@ class Issue949Test extends AbstractIntegrationTest {
         assertUnreadFieldsBugCounts(Map.of("UWF_UNWRITTEN_FIELD", 1));
         assertBugAtFieldAtLine("UWF_UNWRITTEN_FIELD", "Issue949ReflectionOnOtherClassTarget", "list", 400);
     }
+
+    /** The lambda reads the field of an instance of an inner class, not of its own receiver. */
+    @Test
+    void testFieldOfInnerClassInstance() {
+        performAnalysis("ghIssues/issue949/Issue949InnerReceiverBug.class",
+                "ghIssues/issue949/Issue949InnerReceiverBug$Inner.class");
+        // Inner does not use the enclosing instance
+        assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1, "SIC_INNER_SHOULD_BE_STATIC", 1));
+        assertBugInMethodAtLine(BUG_TYPE, "Issue949InnerReceiverBug$Inner", "lambda$set$0", 19);
+        assertBugInClassCount("SIC_INNER_SHOULD_BE_STATIC", "Issue949InnerReceiverBug$Inner", 1);
+    }
+
+    /** The lambda reads the field of an instance of a static nested class, not of its own receiver. */
+    @Test
+    void testFieldOfStaticNestedClassInstance() {
+        performAnalysis("ghIssues/issue949/Issue949StaticNestedReceiverBug.class",
+                "ghIssues/issue949/Issue949StaticNestedReceiverBug$Nested.class");
+        assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
+        assertBugInMethodAtLine(BUG_TYPE, "Issue949StaticNestedReceiverBug$Nested", "lambda$set$0", 35);
+    }
+
+    /**
+     * A lambda of an inner class reads a field of the enclosing instance (Outer.this.list): its receiver is not the
+     * receiver of the lambda, so the warning is kept, as on master.
+     */
+    @Test
+    void testOuterFieldReadByLambdaOfInnerClass() {
+        performAnalysis("ghIssues/issue949/Issue949OuterFieldFromInnerBug.class",
+                "ghIssues/issue949/Issue949OuterFieldFromInnerBug$Inner.class");
+        assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
+        assertBugInMethodAtLine(BUG_TYPE, "Issue949OuterFieldFromInnerBug", "lambda$run$0", 57);
+    }
+
+    @Test
+    void testInnerClassInitializesOwnField() {
+        performAnalysis("ghIssues/issue949/Issue949InnerOwnFieldOk.class",
+                "ghIssues/issue949/Issue949InnerOwnFieldOk$Inner.class");
+        // Inner does not use the enclosing instance
+        assertUnreadFieldsBugCounts(Map.of("SIC_INNER_SHOULD_BE_STATIC", 1));
+        assertBugInClassCount("SIC_INNER_SHOULD_BE_STATIC", "Issue949InnerOwnFieldOk$Inner", 1);
+    }
+
+    @Test
+    void testStaticNestedClassInitializesOwnField() {
+        performAnalysis("ghIssues/issue949/Issue949StaticNestedOwnFieldOk.class",
+                "ghIssues/issue949/Issue949StaticNestedOwnFieldOk$Nested.class");
+        assertUnreadFieldsBugCounts(Map.of());
+    }
+
+    /** Only lambdas are handled: an anonymous class still warns, as on master. */
+    @Test
+    void testAnonymousClass() {
+        performAnalysis("ghIssues/issue949/Issue949AnonymousClassBug.class",
+                "ghIssues/issue949/Issue949AnonymousClassBug$1.class");
+        assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
+        assertBugInMethodAtLine(BUG_TYPE, "Issue949AnonymousClassBug", "get", 104);
+    }
+
+    /** Only lambda bodies are handled: a method referenced by this::size still warns, as on master. */
+    @Test
+    void testMethodReference() {
+        performAnalysis("ghIssues/issue949/Issue949MethodReferenceBug.class");
+        assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
+        assertBugInMethodAtLine(BUG_TYPE, "Issue949MethodReferenceBug", "size", 118);
+    }
+
+    /**
+     * The field is written in the constructor before the lambda is created there: it is initialized in a constructor,
+     * so UWF_FIELD_NOT_INITIALIZED_IN_CONSTRUCTOR does not apply at all (as on master).
+     */
+    @Test
+    void testLambdaCreatedInConstructor() {
+        performAnalysis("ghIssues/issue949/Issue949LambdaInConstructorOk.class");
+        assertUnreadFieldsBugCounts(Map.of());
+    }
+
+    /** Two lambdas read the same field: only the one created before the write warns. */
+    @Test
+    void testLambdasCreatedBeforeAndAfterWrite() {
+        performAnalysis("ghIssues/issue949/Issue949TwoLambdasBug.class");
+        assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
+        assertBugInMethodAtLine(BUG_TYPE, "Issue949TwoLambdasBug", "lambda$set$0", 152);
+        assertNoBugInMethod(BUG_TYPE, "Issue949TwoLambdasBug", "lambda$set$1");
+    }
+
+    /**
+     * Known limitation: the field is null-checked before the lambda is created, but only writes make a field
+     * initialized, so the warning is kept (a false positive, never a false negative).
+     */
+    @Test
+    void testNullCheckBeforeLambdaCreation() {
+        performAnalysis("ghIssues/issue949/Issue949NullCheckBeforeLambdaBug.class");
+        assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
+        assertBugInMethodAtLine(BUG_TYPE, "Issue949NullCheckBeforeLambdaBug", "lambda$print$0", 172);
+    }
 }
