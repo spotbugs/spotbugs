@@ -173,3 +173,26 @@ class Issue949NullCheckBeforeLambdaBug {
         }
     }
 }
+
+/**
+ * The field is reset to the value of another field, whose nullness is unknown (it is only written with a parameter and
+ * may still be uninitialized): the copy may be null, so the field is not stable.
+ */
+class Issue949CopyFromOtherFieldBug {
+    private List<String> list;
+
+    private List<String> backup;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void setBackup(List<String> b) {
+        this.backup = b;
+    }
+
+    protected void restore() {
+        this.list = this.backup;
+    }
+}
