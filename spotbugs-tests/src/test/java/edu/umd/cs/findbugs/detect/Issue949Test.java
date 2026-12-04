@@ -1,11 +1,15 @@
 package edu.umd.cs.findbugs.detect;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import edu.umd.cs.findbugs.AbstractIntegrationTest;
+import edu.umd.cs.findbugs.BugInstance;
+import edu.umd.cs.findbugs.MethodAnnotation;
 import org.junit.jupiter.api.Test;
 
 class Issue949Test extends AbstractIntegrationTest {
@@ -39,6 +43,24 @@ class Issue949Test extends AbstractIntegrationTest {
         for (String bugType : UNREAD_FIELDS_BUG_TYPES) {
             assertBugTypeCount(bugType, expectedCounts.getOrDefault(bugType, 0));
         }
+    }
+
+    /**
+     * Like {@link #assertBugInMethodAtLine(String, String, String, int)}, for bugs whose method is not declared in the
+     * primary class: for UWF the primary class is the class of the field, while the method reading it may belong to
+     * another class. Also asserts that the only bug of this type in a method with this name is in {@code methodClass}.
+     */
+    private void assertBugInMethodOfClassAtLine(String bugType, String fieldClass, String methodClass, String method,
+            int line) {
+        assertBugInMethodAtLine(bugType, fieldClass, method, line);
+        List<String> methodClasses = new ArrayList<>();
+        for (BugInstance bug : getBugCollection()) {
+            MethodAnnotation primaryMethod = bug.getPrimaryMethod();
+            if (bugType.equals(bug.getType()) && primaryMethod != null && method.equals(primaryMethod.getMethodName())) {
+                methodClasses.add(primaryMethod.getClassName());
+            }
+        }
+        assertEquals(List.of("ghIssues.issue949." + methodClass), methodClasses);
     }
 
     @Test
@@ -244,7 +266,7 @@ class Issue949Test extends AbstractIntegrationTest {
                 "ghIssues/issue949/Issue949InnerReceiverBug$Inner.class");
         // Inner does not use the enclosing instance
         assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1, "SIC_INNER_SHOULD_BE_STATIC", 1));
-        assertBugInMethodAtLine(BUG_TYPE, "Issue949InnerReceiverBug$Inner", "lambda$set$0", 19);
+        assertBugInMethodOfClassAtLine(BUG_TYPE, "Issue949InnerReceiverBug$Inner", "Issue949InnerReceiverBug", "lambda$set$0", 19);
         assertBugInClassCount("SIC_INNER_SHOULD_BE_STATIC", "Issue949InnerReceiverBug$Inner", 1);
     }
 
@@ -254,7 +276,8 @@ class Issue949Test extends AbstractIntegrationTest {
         performAnalysis("ghIssues/issue949/Issue949StaticNestedReceiverBug.class",
                 "ghIssues/issue949/Issue949StaticNestedReceiverBug$Nested.class");
         assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
-        assertBugInMethodAtLine(BUG_TYPE, "Issue949StaticNestedReceiverBug$Nested", "lambda$set$0", 35);
+        assertBugInMethodOfClassAtLine(BUG_TYPE, "Issue949StaticNestedReceiverBug$Nested", "Issue949StaticNestedReceiverBug",
+                "lambda$set$0", 35);
     }
 
     /**
@@ -266,7 +289,8 @@ class Issue949Test extends AbstractIntegrationTest {
         performAnalysis("ghIssues/issue949/Issue949OuterFieldFromInnerBug.class",
                 "ghIssues/issue949/Issue949OuterFieldFromInnerBug$Inner.class");
         assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
-        assertBugInMethodAtLine(BUG_TYPE, "Issue949OuterFieldFromInnerBug", "lambda$run$0", 57);
+        assertBugInMethodOfClassAtLine(BUG_TYPE, "Issue949OuterFieldFromInnerBug", "Issue949OuterFieldFromInnerBug$Inner",
+                "lambda$run$0", 57);
     }
 
     @Test
@@ -291,7 +315,7 @@ class Issue949Test extends AbstractIntegrationTest {
         performAnalysis("ghIssues/issue949/Issue949AnonymousClassBug.class",
                 "ghIssues/issue949/Issue949AnonymousClassBug$1.class");
         assertUnreadFieldsBugCounts(Map.of(BUG_TYPE, 1));
-        assertBugInMethodAtLine(BUG_TYPE, "Issue949AnonymousClassBug", "get", 104);
+        assertBugInMethodOfClassAtLine(BUG_TYPE, "Issue949AnonymousClassBug", "Issue949AnonymousClassBug$1", "get", 104);
     }
 
     /** Only lambda bodies are handled: a method referenced by this::size still warns, as on master. */
