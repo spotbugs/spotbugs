@@ -72,7 +72,7 @@ public class UnreadFieldsData {
 
     /**
      * Fields, as {@code dotted.ClassName.fieldName}, for which an accessor able to write them (VarHandle, setter
-     * MethodHandle, field updater) is created, wherever that accessor is stored.
+     * MethodHandle, field updater, reflected {@code Field}) is created, wherever that accessor is stored.
      */
     final Set<String> reflectivelyWritableFields = new HashSet<>();
 

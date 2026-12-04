@@ -878,11 +878,27 @@ public class UnreadFields extends OpcodeStackDetector {
      * Records the field written by an accessor created by the current instruction, if any. Unlike
      * {@link ReflectiveAccessTracker}, which only follows accessors stored in static fields, this does not depend on
      * where the accessor is stored: it is used by {@link #isStableField(XField)}, which must see every possible write.
+     * <p>
+     * A {@link java.lang.reflect.Field} is recorded where it is obtained ({@code Class.getDeclaredField},
+     * {@code getField}, {@code getDeclaredFields}, {@code getFields}), not where it is used: at {@code Field.set*},
+     * {@code Lookup.unreflectSetter} or {@code Lookup.unreflectVarHandle} only the {@code Field} is on the stack, without
+     * its class and name. These calls need no handling of their own, since every {@code Field} they use comes from one of
+     * the methods above.
      */
     private void recordWritingAccessorCreation(int seen) {
         int classIndex;
-        int nameIndex;
-        if (seen == Const.INVOKESTATIC && "newUpdater".equals(getNameConstantOperand())
+        int nameIndex; // -1 when the field name is not an argument
+        if (seen == Const.INVOKEVIRTUAL && "java/lang/Class".equals(getClassConstantOperand())
+                && ("getDeclaredField".equals(getNameConstantOperand()) || "getField".equals(getNameConstantOperand()))) {
+            // clazz.getDeclaredField(String name)
+            classIndex = 1;
+            nameIndex = 0;
+        } else if (seen == Const.INVOKEVIRTUAL && "java/lang/Class".equals(getClassConstantOperand())
+                && ("getDeclaredFields".equals(getNameConstantOperand()) || "getFields".equals(getNameConstantOperand()))) {
+            // clazz.getDeclaredFields(): any field of the class may be written
+            classIndex = 0;
+            nameIndex = -1;
+        } else if (seen == Const.INVOKESTATIC && "newUpdater".equals(getNameConstantOperand())
                 && ("java/util/concurrent/atomic/AtomicReferenceFieldUpdater".equals(getClassConstantOperand())
                         || "java/util/concurrent/atomic/AtomicIntegerFieldUpdater".equals(getClassConstantOperand())
                         || "java/util/concurrent/atomic/AtomicLongFieldUpdater".equals(getClassConstantOperand()))) {
@@ -901,7 +917,7 @@ public class UnreadFields extends OpcodeStackDetector {
             return;
         }
         Object fieldClass = stack.getStackItem(classIndex).getConstant();
-        Object fieldName = stack.getStackItem(nameIndex).getConstant();
+        Object fieldName = nameIndex < 0 ? null : stack.getStackItem(nameIndex).getConstant();
         boolean knownClass = fieldClass instanceof String;
         boolean knownName = fieldName instanceof String;
         if (knownClass && knownName) {

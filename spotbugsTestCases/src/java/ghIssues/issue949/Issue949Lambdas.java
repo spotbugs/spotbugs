@@ -2,6 +2,7 @@ package ghIssues.issue949;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntSupplier;
@@ -330,5 +331,72 @@ class Issue949FinallyNullWriteBug {
         } finally {
             this.list = find(flag);
         }
+    }
+}
+
+/** A field obtained via reflection with a constant class and name may be written through the Field. */
+class Issue949ReflectiveFieldSetBug {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void reset() throws ReflectiveOperationException {
+        Issue949ReflectiveFieldSetBug.class.getDeclaredField("list").set(this, null);
+    }
+}
+
+/** The Field is kept in a local variable and used later: it is recorded where it is obtained. */
+class Issue949ReflectiveFieldLocalBug {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void reset() throws ReflectiveOperationException {
+        Field f = Issue949ReflectiveFieldLocalBug.class.getDeclaredField("list");
+        f.setAccessible(true);
+        System.out.println("resetting");
+        f.set(this, null);
+    }
+}
+
+/** A Field obtained with a name that is not a constant may be any field of the class. */
+class Issue949ReflectiveUnknownNameBug {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+
+    protected void reset(String name) throws ReflectiveOperationException {
+        Issue949ReflectiveUnknownNameBug.class.getDeclaredField(name).set(this, null);
+    }
+}
+
+/** Reflection on an unrelated class does not make the field of the lambda class unstable. */
+class Issue949ReflectionOnOtherClassOk {
+    private List<String> list;
+
+    protected Supplier<Object> set(List<String> l) {
+        this.list = l;
+        return () -> this.list.size();
+    }
+}
+
+class Issue949ReflectionOnOtherClassTarget {
+    private List<String> list;
+
+    protected void reset() throws ReflectiveOperationException {
+        Issue949ReflectionOnOtherClassTarget.class.getDeclaredField("list").set(this, null);
+    }
+
+    protected List<String> getList() {
+        return list;
     }
 }

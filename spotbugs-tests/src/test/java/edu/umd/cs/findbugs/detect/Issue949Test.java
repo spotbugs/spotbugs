@@ -124,4 +124,23 @@ class Issue949Test extends AbstractIntegrationTest {
         assertBugInMethodCount(BUG_TYPE, "Issue949FinallyWriteOk", "lambda$set$0", 0);
         assertBugInMethodCount(BUG_TYPE, "Issue949FinallyNullWriteBug", "lambda$set$0", 1);
     }
+
+    /** A Field is considered as written where it is obtained, even when Field.set is called later. */
+    @Test
+    void testFieldWrittenThroughReflectedField() {
+        performAnalysis("ghIssues/issue949/Issue949ReflectiveFieldSetBug.class",
+                "ghIssues/issue949/Issue949ReflectiveFieldLocalBug.class",
+                "ghIssues/issue949/Issue949ReflectiveUnknownNameBug.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949ReflectiveFieldSetBug", "lambda$set$0", 1);
+        assertBugInMethodCount(BUG_TYPE, "Issue949ReflectiveFieldLocalBug", "lambda$set$0", 1);
+        assertBugInMethodCount(BUG_TYPE, "Issue949ReflectiveUnknownNameBug", "lambda$set$0", 1);
+    }
+
+    /** Reflection on an unrelated class is not a global flag: the lambda class keeps its stable field. */
+    @Test
+    void testReflectionOnOtherClass() {
+        performAnalysis("ghIssues/issue949/Issue949ReflectionOnOtherClassOk.class",
+                "ghIssues/issue949/Issue949ReflectionOnOtherClassTarget.class");
+        assertBugInMethodCount(BUG_TYPE, "Issue949ReflectionOnOtherClassOk", "lambda$set$0", 0);
+    }
 }
