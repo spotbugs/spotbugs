@@ -204,7 +204,9 @@ public class FindDeadLocalStores implements Detector {
     }
 
     private void analyzeMethod(ClassContext classContext, Method method) throws DataflowAnalysisException, CFGBuilderException {
-        if (BCELUtil.isSynthetic(method) || (method.getAccessFlags() & Const.ACC_BRIDGE) == Const.ACC_BRIDGE) {
+        // lambda methods are synthetic, but they contain code written by the developer, so they should be analyzed
+        if ((BCELUtil.isSynthetic(method) && !MemberUtils.couldBeLambda(method))
+                || (method.getAccessFlags() & Const.ACC_BRIDGE) == Const.ACC_BRIDGE) {
             return;
         }
 
