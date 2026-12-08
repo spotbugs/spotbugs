@@ -27,7 +27,6 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 
-import org.apache.bcel.classfile.CodeException;
 import org.apache.bcel.classfile.Method;
 import org.apache.bcel.generic.BranchInstruction;
 import org.apache.bcel.generic.GotoInstruction;
@@ -202,13 +201,9 @@ public class DuplicateBranches extends PreorderVisitor implements Detector {
      * else branch of an outer if.
      */
     private static boolean isFollowedByCatchBlocks(Method method, int start, int end, int join) {
-        for (CodeException handler : method.getCode().getExceptionTable()) {
-            if (handler.getStartPC() < end && handler.getEndPC() > start
-                    && handler.getHandlerPC() > end && handler.getHandlerPC() < join) {
-                return true;
-            }
-        }
-        return false;
+        return Arrays.stream(method.getCode().getExceptionTable())
+                .anyMatch(handler -> handler.getStartPC() < end && handler.getEndPC() > start
+                        && handler.getHandlerPC() > end && handler.getHandlerPC() < join);
     }
 
     /**
