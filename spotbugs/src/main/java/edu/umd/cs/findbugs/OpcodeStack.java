@@ -1147,29 +1147,28 @@ public class OpcodeStack {
             return;
         }
         needToMerge = false;
-        if (dbc.getPC() == zeroOneComing) {
-            pop();
-            top = false;
-            OpcodeStack.Item item = new Item("I");
-            if (oneMeansNull) {
-                item.setSpecialKind(Item.NONZERO_MEANS_NULL);
-            } else {
-                item.setSpecialKind(Item.ZERO_MEANS_NULL);
-            }
-            item.setPC(dbc.getPC() - 8);
-            item.setCouldBeZero(true);
-
-            push(item);
-
-            zeroOneComing = -1;
-            if (DEBUG) {
-                System.out.println("Updated to " + this);
-            }
-            return;
-        }
-
         boolean stackUpdated = false;
-        if (!isTop() && (convertJumpToOneZeroState == 3 || convertJumpToZeroOneState == 3)) {
+        if (dbc.getPC() == zeroOneComing) {
+            zeroOneComing = -1;
+            if (!isTop()) {
+                pop();
+                OpcodeStack.Item item = new Item("I");
+                if (oneMeansNull) {
+                    item.setSpecialKind(Item.NONZERO_MEANS_NULL);
+                } else {
+                    item.setSpecialKind(Item.ZERO_MEANS_NULL);
+                }
+                item.setPC(dbc.getPC() - 8);
+                item.setCouldBeZero(true);
+
+                push(item);
+
+                stackUpdated = true;
+                if (DEBUG) {
+                    System.out.println("Updated to " + this);
+                }
+            }
+        } else if (!isTop() && (convertJumpToOneZeroState == 3 || convertJumpToZeroOneState == 3)) {
             pop();
             Item topItem = new Item("I");
             topItem.setCouldBeZero(true);
