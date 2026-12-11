@@ -22,13 +22,20 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import org.apache.bcel.Const;
+import org.apache.bcel.classfile.Attribute;
 import org.apache.bcel.classfile.BootstrapMethods;
+import org.apache.bcel.classfile.Constant;
+import org.apache.bcel.classfile.ConstantCP;
+import org.apache.bcel.classfile.ConstantDynamic;
 import org.apache.bcel.classfile.ConstantInvokeDynamic;
+import org.apache.bcel.classfile.ConstantMethodHandle;
+import org.apache.bcel.classfile.ConstantNameAndType;
 import org.apache.bcel.classfile.JavaClass;
 import org.apache.bcel.classfile.Method;
 
@@ -44,6 +51,8 @@ import edu.umd.cs.findbugs.ba.XMethod;
 import edu.umd.cs.findbugs.bcel.OpcodeStackDetector;
 import edu.umd.cs.findbugs.classfile.CheckedAnalysisException;
 import edu.umd.cs.findbugs.classfile.ClassDescriptor;
+import edu.umd.cs.findbugs.classfile.DescriptorFactory;
+import edu.umd.cs.findbugs.classfile.FieldDescriptor;
 import edu.umd.cs.findbugs.internalAnnotations.DottedClassName;
 import edu.umd.cs.findbugs.util.BootstrapMethodsUtil;
 import edu.umd.cs.findbugs.util.MultiMap;
@@ -73,6 +82,42 @@ public class FindOverridableMethodCall extends OpcodeStackDetector {
     private final Map<Integer, CallerInfo> refCallerClones = new HashMap<>();
     private final Map<Integer, CallerInfo> refCallerReadObjects = new HashMap<>();
     private final MultiMap<Integer, XMethod> refCalleeToCallerMap = new MultiMap<>(ArrayList.class);
+
+    private static final class LifecycleReference {
+        final int bootstrapIndex;
+        final SourceLineAnnotation sourceLine;
+        final boolean directStorage;
+        boolean stored;
+        boolean possiblyInvoked;
+
+        LifecycleReference(int bootstrapIndex, SourceLineAnnotation sourceLine, boolean directStorage) {
+            this.bootstrapIndex = bootstrapIndex;
+            this.sourceLine = sourceLine;
+            this.directStorage = directStorage;
+        }
+    }
+
+    private static final class DeferredValue {
+        final String interfaceSignature;
+        final Set<LifecycleReference> references;
+
+        DeferredValue(String interfaceSignature, Set<LifecycleReference> references) {
+            this.interfaceSignature = interfaceSignature;
+            this.references = references;
+        }
+    }
+
+    // OpcodeStack items retain the producing bytecode offset through casts and local variables.
+    private final Map<Integer, LifecycleReference> lifecycleReferences = new LinkedHashMap<>();
+    private final Map<Integer, DeferredValue> deferredValues = new HashMap<>();
+    private final Map<FieldDescriptor, Set<LifecycleReference>> storedReferences = new HashMap<>();
+    private boolean uncertainFlow;
+    private boolean cloneOrReadObject;
+    private boolean mayUseStoredReferences;
+
+    private static final String FUNCTION_PACKAGE = "java/util/function/";
+    private static final String PREDICATE = FUNCTION_PACKAGE + "Predicate";
+    private static final String FUNCTION = FUNCTION_PACKAGE + "Function";
 
     private static final String CONSTRUCTOR_BUG = "MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR";
     private static final String CLONE_BUG = "MC_OVERRIDABLE_METHOD_CALL_IN_CLONE";
@@ -147,32 +192,41 @@ public class FindOverridableMethodCall extends OpcodeStackDetector {
     }
 
     @Override
+    public void visit(Method method) {
+        super.visit(method);
+        uncertainFlow = method.getCode() != null && method.getCode().getExceptionTable().length > 0;
+        cloneOrReadObject = isCurrentMethodClone() || isCurrentMethodReadObject();
+        mayUseStoredReferences = false;
+    }
+
+    @Override
+    public void visitAfter(Method method) {
+        for (LifecycleReference ref : lifecycleReferences.values()) {
+            // At joins we may lose provenance. In clone/readObject, only exempt storage without an unmodeled use.
+            if (!ref.stored || ref.possiblyInvoked || ((uncertainFlow || mayUseStoredReferences) && !ref.directStorage)) {
+                lifecycleReferenceCallers().put(ref.bootstrapIndex, new CallerInfo(getXMethod(), ref.sourceLine));
+            }
+        }
+        lifecycleReferences.clear();
+        deferredValues.clear();
+        storedReferences.clear();
+    }
+
+    @Override
     public void sawOpcode(int seen) {
         if (getXClass().isFinal()) {
             return;
         }
         XMethod caller = getXMethod();
-        if (seen == Const.INVOKEDYNAMIC) {
+        if (Const.CONSTRUCTOR_NAME.equals(getMethodName()) || cloneOrReadObject) {
+            trackLifecycleReferences(seen);
+        }
+
+        if (seen == Const.INVOKEDYNAMIC && !lifecycleReferences.containsKey(getPC()) && stack.getStackDepth() != 0
+                && getNextOpcode() != Const.PUTFIELD) {
             ConstantInvokeDynamic constDyn = (ConstantInvokeDynamic) getConstantRefOperand();
-            if (stack.getStackDepth() == 0) {
-                return;
-            }
             OpcodeStack.Item item = stack.getStackItem(0);
-
-            if (getNextOpcode() == Const.PUTFIELD) {
-                // INVOKEDYNAMIC followed by PUTFIELD means that we assigned the method reference to a field
-                // But we might be missing calls to that field afterwards, this would be a false negative
-                return;
-            }
-
-            if (item.getRegisterNumber() == 0 && Const.CONSTRUCTOR_NAME.equals(getMethodName())) {
-                refCallerConstructors.put(constDyn.getBootstrapMethodAttrIndex(),
-                        new CallerInfo(caller, SourceLineAnnotation.fromVisitedInstruction(this)));
-            } else if ("clone".equals(getMethodName())
-                    && (("()" + getClassDescriptor().getSignature()).equals(getMethodSig())
-                            || "()Ljava/lang/Object;".equals(getMethodSig()))
-                    && item.getReturnValueOf() != null
-                    && item.getReturnValueOf().equals(superClone(getXClass()))) {
+            if (isCurrentMethodClone() && isCloneResult(item)) {
                 refCallerClones.put(constDyn.getBootstrapMethodAttrIndex(),
                         new CallerInfo(caller, SourceLineAnnotation.fromVisitedInstruction(this)));
             } else if (isCurrentMethodReadObject()) {
@@ -197,11 +251,7 @@ public class FindOverridableMethodCall extends OpcodeStackDetector {
                     checkAndRecordCallFromConstructor(caller, method, SourceLineAnnotation.fromVisitedInstruction(this));
                 }
 
-            } else if ("clone".equals(getMethodName())
-                    && (("()" + getClassDescriptor().getSignature()).equals(getMethodSig())
-                            || "()Ljava/lang/Object;".equals(getMethodSig()))
-                    && item.getReturnValueOf() != null
-                    && item.getReturnValueOf().equals(superClone(getXClass()))) {
+            } else if (isCurrentMethodClone() && isCloneResult(item)) {
                 if (checkAndRecordDirectCase(caller, method, CLONE_BUG, NORMAL_PRIORITY, SourceLineAnnotation.fromVisitedInstruction(this))) {
                     checkAndRecordCallFromClone(caller, method, SourceLineAnnotation.fromVisitedInstruction(this));
                 }
@@ -218,6 +268,263 @@ public class FindOverridableMethodCall extends OpcodeStackDetector {
                 }
             }
         }
+    }
+
+    private void trackLifecycleReferences(int opcode) {
+        uncertainFlow |= isBranch(opcode) || isSwitch(opcode);
+        if (cloneOrReadObject && !storedReferences.isEmpty() && mayRunInitializer(opcode)) {
+            mayUseStoredReferences = true;
+        }
+        switch (opcode) {
+        case Const.INVOKEDYNAMIC:
+            trackDynamicReference();
+            break;
+        case Const.INVOKESTATIC:
+        case Const.INVOKEINTERFACE:
+        case Const.INVOKEVIRTUAL:
+        case Const.INVOKESPECIAL:
+            trackReferenceInvocation(opcode == Const.INVOKESTATIC);
+            break;
+        case Const.PUTFIELD:
+            DeferredValue value = deferredValues.get(stack.getStackItem(0).getPC());
+            if (value != null && isLifecycleReceiver(stack.getStackItem(1))) {
+                value.references.forEach(ref -> ref.stored = true);
+                storedReferences.computeIfAbsent(getFieldDescriptorOperand(), field -> new HashSet<>()).addAll(value.references);
+            }
+            mayUseStoredReferences |= cloneOrReadObject && isLifecycleReceiver(stack.getStackItem(0));
+            break;
+        case Const.GETFIELD:
+            markPossiblyInvoked(storedReferences.getOrDefault(getFieldDescriptorOperand(), Set.of()));
+            break;
+        case Const.AASTORE:
+        case Const.PUTSTATIC:
+            markPossiblyInvoked(referencesAtStackOffset(0));
+            mayUseStoredReferences |= cloneOrReadObject && isLifecycleReceiver(stack.getStackItem(0));
+            break;
+        default:
+            break;
+        }
+    }
+
+    private boolean mayRunInitializer(int opcode) {
+        switch (opcode) {
+        case Const.GETSTATIC:
+        case Const.PUTSTATIC:
+        case Const.NEW:
+            return true;
+        case Const.LDC:
+        case Const.LDC_W:
+        case Const.LDC2_W:
+            return getConstantRefOperand() instanceof ConstantDynamic;
+        default:
+            return false;
+        }
+    }
+
+    private void trackDynamicReference() {
+        String signature = getSigConstantOperand();
+        int argumentCount = getNumberArguments(signature);
+        if (stack.getStackDepth() < argumentCount) {
+            uncertainFlow = true;
+            return;
+        }
+        for (int i = 0; i < argumentCount; i++) {
+            markPossiblyInvoked(referencesAtStackOffset(i));
+        }
+        int index = ((ConstantInvokeDynamic) getConstantRefOperand()).getBootstrapMethodAttrIndex();
+        Set<LifecycleReference> references = Set.of();
+        boolean directStorage = getNextOpcode() == Const.PUTFIELD;
+        // The existing clone/readObject analysis does not report a direct field store.
+        if (argumentCount > 0 && isLifecycleReceiver(stack.getStackItem(0)) && (!directStorage || !cloneOrReadObject)) {
+            LifecycleReference reference = new LifecycleReference(index, SourceLineAnnotation.fromVisitedInstruction(this), directStorage);
+            lifecycleReferences.put(getPC(), reference);
+            references = Set.of(reference);
+        }
+        String result = signature.substring(signature.indexOf(')') + 1);
+        boolean exactType = isLambdaMetafactory(index);
+        mayUseStoredReferences |= cloneOrReadObject && !exactType && !storedReferences.isEmpty();
+        if (result.startsWith("L")) {
+            if (exactType || !references.isEmpty()) {
+                deferredValues.put(getPC(), new DeferredValue(exactType ? result : "", references));
+            }
+        }
+    }
+
+    private boolean isLambdaMetafactory(int index) {
+        for (Attribute attribute : getThisClass().getAttributes()) {
+            if (attribute instanceof BootstrapMethods) {
+                int methodIndex = ((BootstrapMethods) attribute).getBootstrapMethods()[index].getBootstrapMethodRef();
+                Constant handle = getConstantPool().getConstant(methodIndex);
+                if (!(handle instanceof ConstantMethodHandle)) {
+                    return false;
+                }
+                Constant reference = getConstantPool().getConstant(((ConstantMethodHandle) handle).getReferenceIndex());
+                if (!(reference instanceof ConstantCP)) {
+                    return false;
+                }
+                ConstantCP method = (ConstantCP) reference;
+                ConstantNameAndType nameAndType = getConstantPool().getConstant(method.getNameAndTypeIndex());
+                // The alternate bootstrap can add interfaces beyond the result type.
+                return "java.lang.invoke.LambdaMetafactory".equals(method.getClass(getConstantPool()))
+                        && "metafactory".equals(nameAndType.getName(getConstantPool()));
+            }
+        }
+        return false;
+    }
+
+    private void trackReferenceInvocation(boolean isStatic) {
+        String signature = getSigConstantOperand();
+        int argumentCount = getNumberArguments(signature);
+        int consumed = argumentCount + (isStatic ? 0 : 1);
+        if (stack.getStackDepth() < consumed) {
+            uncertainFlow = true;
+            return;
+        }
+        Set<LifecycleReference> references = new HashSet<>();
+        for (int i = 0; i < consumed; i++) {
+            references.addAll(referencesAtStackOffset(i));
+        }
+        String result = signature.substring(signature.indexOf(')') + 1);
+        if (isDeferredCombinator(isStatic, argumentCount, result)) {
+            deferredValues.put(getPC(), new DeferredValue(result, references));
+            return;
+        }
+        markPossiblyInvoked(references);
+        // javac null-checks a bound receiver and discards the result before creating its method reference.
+        if (cloneOrReadObject && isSingleArgumentNullCheck(isStatic) && getNextOpcode() == Const.POP) {
+            return;
+        }
+        // An unknown call can invoke a stored callback without consuming the lifecycle receiver directly.
+        if (cloneOrReadObject && !storedReferences.isEmpty()) {
+            mayUseStoredReferences = true;
+        }
+        if (cloneOrReadObject || !storedReferences.isEmpty()) {
+            for (int i = 0; i < consumed; i++) {
+                if (isLifecycleReceiver(stack.getStackItem(i))) {
+                    // The call can also retain the receiver before a callback is stored.
+                    mayUseStoredReferences |= cloneOrReadObject;
+                    storedReferences.values().forEach(FindOverridableMethodCall::markPossiblyInvoked);
+                    break;
+                }
+            }
+        }
+    }
+
+    private boolean isSingleArgumentNullCheck(boolean isStatic) {
+        return isStatic && "java/util/Objects".equals(getClassConstantOperand())
+                && "requireNonNull".equals(getNameConstantOperand())
+                && "(Ljava/lang/Object;)Ljava/lang/Object;".equals(getSigConstantOperand());
+    }
+
+    private boolean isDeferredCombinator(boolean isStatic, int argumentCount, String result) {
+        String owner = getClassConstantOperand();
+        String name = getNameConstantOperand();
+        String signature = getSigConstantOperand();
+        if (isStatic) {
+            if (FUNCTION.equals(owner) && "identity".equals(name) && "()Ljava/util/function/Function;".equals(signature)) {
+                return true;
+            }
+            return PREDICATE.equals(owner) && "not".equals(name)
+                    && "(Ljava/util/function/Predicate;)Ljava/util/function/Predicate;".equals(signature)
+                    && usesJdkDefault(deferredValues.get(stack.getStackItem(0).getPC()), PREDICATE, "negate",
+                            "()Ljava/util/function/Predicate;");
+        }
+        if (!result.startsWith("L" + FUNCTION_PACKAGE)) {
+            return false;
+        }
+        String defaultOwner = result.substring(1, result.length() - 1);
+        String simpleName = defaultOwner.substring(FUNCTION_PACKAGE.length());
+        boolean knownDefault;
+        switch (simpleName) {
+        case "Predicate":
+        case "BiPredicate":
+        case "IntPredicate":
+        case "LongPredicate":
+        case "DoublePredicate":
+            knownDefault = ("negate".equals(name) && ("()" + result).equals(signature))
+                    || (("and".equals(name) || "or".equals(name)) && ("(" + result + ")" + result).equals(signature));
+            break;
+        case "Consumer":
+        case "BiConsumer":
+        case "IntConsumer":
+        case "LongConsumer":
+        case "DoubleConsumer":
+            knownDefault = "andThen".equals(name) && ("(" + result + ")" + result).equals(signature);
+            break;
+        case "Function":
+            knownDefault = ("compose".equals(name) || "andThen".equals(name)) && ("(" + result + ")" + result).equals(signature);
+            break;
+        case "BiFunction":
+            knownDefault = "andThen".equals(name) && ("(Ljava/util/function/Function;)" + result).equals(signature);
+            break;
+        default:
+            return false;
+        }
+        return knownDefault && usesJdkDefault(deferredValues.get(stack.getStackItem(argumentCount).getPC()), defaultOwner, name, signature);
+    }
+
+    private boolean usesJdkDefault(DeferredValue receiver, String owner, String name, String signature) {
+        if (receiver == null || receiver.interfaceSignature.isEmpty()) {
+            return false;
+        }
+        String receiverClass = receiver.interfaceSignature.substring(1, receiver.interfaceSignature.length() - 1);
+        if (owner.equals(receiverClass)) {
+            return true;
+        }
+        ClassDescriptor descriptor = DescriptorFactory.instance().getClassDescriptor(receiverClass);
+        try {
+            return Hierarchy.isSubtype(descriptor.getDottedClassName(), owner.replace('/', '.'))
+                    && !overridesDefault(descriptor, owner, name, signature, new HashSet<>());
+        } catch (ClassNotFoundException | CheckedAnalysisException e) {
+            return false;
+        }
+    }
+
+    private boolean overridesDefault(ClassDescriptor type, String owner, String name, String signature, Set<ClassDescriptor> seen)
+            throws CheckedAnalysisException {
+        if (owner.equals(type.getClassName()) || !seen.add(type)) {
+            return false;
+        }
+        XClass xClass = type.getXClass();
+        if (xClass.findMethod(name, signature, false) != null) {
+            return true;
+        }
+        for (ClassDescriptor parent : xClass.getInterfaceDescriptorList()) {
+            if (overridesDefault(parent, owner, name, signature, seen)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Set<LifecycleReference> referencesAtStackOffset(int offset) {
+        DeferredValue value = deferredValues.get(stack.getStackItem(offset).getPC());
+        return value == null ? Set.of() : value.references;
+    }
+
+    private static void markPossiblyInvoked(Set<LifecycleReference> references) {
+        references.forEach(ref -> ref.possiblyInvoked = true);
+    }
+
+    private Map<Integer, CallerInfo> lifecycleReferenceCallers() {
+        if (isCurrentMethodClone()) {
+            return refCallerClones;
+        }
+        return isCurrentMethodReadObject() ? refCallerReadObjects : refCallerConstructors;
+    }
+
+    private boolean isLifecycleReceiver(OpcodeStack.Item receiver) {
+        return isCurrentMethodClone() ? isCloneResult(receiver) : receiver.getRegisterNumber() == 0;
+    }
+
+    private boolean isCurrentMethodClone() {
+        return "clone".equals(getMethodName())
+                && (("()" + getClassDescriptor().getSignature()).equals(getMethodSig())
+                        || "()Ljava/lang/Object;".equals(getMethodSig()));
+    }
+
+    private boolean isCloneResult(OpcodeStack.Item receiver) {
+        return receiver.getReturnValueOf() != null && receiver.getReturnValueOf().equals(superClone(getXClass()));
     }
 
     private boolean isCurrentMethodReadObject() {
