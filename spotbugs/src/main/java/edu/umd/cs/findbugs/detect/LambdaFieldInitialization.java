@@ -215,7 +215,7 @@ final class LambdaFieldInitialization {
                 return Set.of();
             }
             FieldWrites fact = getDataflow(site.creator).getAnalysis().getFactAtLocation(site.location);
-            return fact.isTop() ? Set.of() : fact.fields;
+            return fact.top ? Set.of() : fact.fields;
         } catch (CFGBuilderException | DataflowAnalysisException e) {
             return Set.of();
         }
@@ -237,10 +237,6 @@ final class LambdaFieldInitialization {
         private boolean top;
 
         private final Set<FieldDescriptor> fields = new HashSet<>();
-
-        boolean isTop() {
-            return top;
-        }
 
         void copyFrom(FieldWrites other) {
             top = other.top;
