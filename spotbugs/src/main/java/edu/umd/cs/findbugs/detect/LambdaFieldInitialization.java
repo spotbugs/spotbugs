@@ -25,14 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.apache.bcel.Const;
-import org.apache.bcel.classfile.Attribute;
-import org.apache.bcel.classfile.BootstrapMethod;
-import org.apache.bcel.classfile.BootstrapMethods;
-import org.apache.bcel.classfile.Constant;
-import org.apache.bcel.classfile.ConstantCP;
 import org.apache.bcel.classfile.ConstantInvokeDynamic;
-import org.apache.bcel.classfile.ConstantMethodHandle;
 import org.apache.bcel.classfile.ConstantPool;
 import org.apache.bcel.classfile.JavaClass;
 import org.apache.bcel.classfile.Method;
@@ -62,7 +55,6 @@ import edu.umd.cs.findbugs.ba.vna.ValueNumberFrame;
 import edu.umd.cs.findbugs.classfile.FieldDescriptor;
 import edu.umd.cs.findbugs.classfile.MethodDescriptor;
 import edu.umd.cs.findbugs.util.BootstrapMethodsUtil;
-import edu.umd.cs.findbugs.util.ClassName;
 
 /**
  * Computes which instance fields of {@code this} are definitely initialized before a lambda of the class is created.
@@ -98,10 +90,6 @@ import edu.umd.cs.findbugs.util.ClassName;
  * same reason the analysis is gen-only: nothing executed between the write and the creation can invalidate the field.
  */
 final class LambdaFieldInitialization {
-
-    private static final String LAMBDA_METHOD_PREFIX = "lambda$";
-
-    private static final String LAMBDA_METAFACTORY = "java/lang/invoke/LambdaMetafactory";
 
     private final ClassContext classContext;
 
@@ -145,7 +133,6 @@ final class LambdaFieldInitialization {
     }
 
     private void collectCreationSites(JavaClass javaClass) throws CFGBuilderException {
-        String slashedClassName = ClassName.toSlashedClassName(javaClass.getClassName());
         ConstantPool cp = javaClass.getConstantPool();
         for (Method method : javaClass.getMethods()) {
             if (method.getCode() == null) {
@@ -159,41 +146,19 @@ final class LambdaFieldInitialization {
                 }
                 ConstantInvokeDynamic constDyn = cp.getConstant(((INVOKEDYNAMIC) ins).getIndex());
                 int bootstrapIndex = constDyn.getBootstrapMethodAttrIndex();
-                if (!isLambdaMetafactory(javaClass, bootstrapIndex)) {
+                // a lambda$ name alone does not prove that the instruction creates a lambda: other bootstrap methods
+                // are ignored, as are missing or invalid bootstrap methods, so no read is excluded for them
+                if (!BootstrapMethodsUtil.isLambdaMetafactory(javaClass, bootstrapIndex)) {
                     continue;
                 }
-                for (MethodDescriptor target : BootstrapMethodsUtil.getInvokedMethodTargets(javaClass, bootstrapIndex, cp)) {
-                    if (!target.isStatic() && slashedClassName.equals(target.getSlashedClassName())
-                            && target.getName().startsWith(LAMBDA_METHOD_PREFIX)) {
+                for (MethodDescriptor target : BootstrapMethodsUtil.getLambdaMethodTargets(javaClass, bootstrapIndex, cp)) {
+                    if (!target.isStatic()) {
                         creationSites.computeIfAbsent(key(target.getName(), target.getSignature()), k -> new ArrayList<>())
                                 .add(new CreationSite(method, location));
                     }
                 }
             }
         }
-    }
-
-    private static boolean isLambdaMetafactory(JavaClass javaClass, int bootstrapIndex) {
-        ConstantPool cp = javaClass.getConstantPool();
-        for (Attribute attr : javaClass.getAttributes()) {
-            if (attr instanceof BootstrapMethods) {
-                BootstrapMethod[] bootstrapMethods = ((BootstrapMethods) attr).getBootstrapMethods();
-                if (bootstrapIndex < 0 || bootstrapIndex >= bootstrapMethods.length) {
-                    return false;
-                }
-                Constant handle = cp.getConstant(bootstrapMethods[bootstrapIndex].getBootstrapMethodRef());
-                if (!(handle instanceof ConstantMethodHandle)) {
-                    return false;
-                }
-                Constant ref = cp.getConstant(((ConstantMethodHandle) handle).getReferenceIndex());
-                if (!(ref instanceof ConstantCP)) {
-                    return false;
-                }
-                String className = cp.getConstantString(((ConstantCP) ref).getClassIndex(), Const.CONSTANT_Class);
-                return LAMBDA_METAFACTORY.equals(className);
-            }
-        }
-        return false;
     }
 
     /**

@@ -48,6 +48,7 @@ import org.apache.bcel.generic.INVOKEDYNAMIC;
 import org.apache.bcel.generic.Instruction;
 import org.apache.bcel.generic.InstructionHandle;
 import org.apache.bcel.generic.InstructionList;
+import org.jspecify.annotations.Nullable;
 
 import edu.umd.cs.findbugs.MethodAnnotation;
 import edu.umd.cs.findbugs.classfile.DescriptorFactory;
@@ -61,6 +62,8 @@ import edu.umd.cs.findbugs.classfile.MethodDescriptor;
 public class BootstrapMethodsUtil {
 
     private static final String LAMBDA_METHOD_PREFIX = "lambda$";
+
+    private static final String LAMBDA_METAFACTORY = "java/lang/invoke/LambdaMetafactory";
 
     /**
      * Returns the methods invoked by handle arguments of a bootstrap method from a Java class.
@@ -102,10 +105,63 @@ public class BootstrapMethodsUtil {
         return targets;
     }
 
+    /**
+     * Returns the lambda methods of a Java class, static or not, invoked by handle arguments of one of its bootstrap
+     * methods. A lambda method is a method of the class itself whose name starts with {@code lambda$}. The bootstrap
+     * method itself is not checked, see {@link #isLambdaMetafactory(JavaClass, int)}.
+     *
+     * @param cls            the java class whose bootstrap method attribute is consulted
+     * @param bootstrapIndex the index of the bootstrap method
+     * @param cp             the constant pool of the java class
+     * @return the invoked lambda methods if found, an empty list otherwise
+     */
+    public static List<MethodDescriptor> getLambdaMethodTargets(JavaClass cls, int bootstrapIndex, ConstantPool cp) {
+        String slashedClassName = ClassName.toSlashedClassName(cls.getClassName());
+        List<MethodDescriptor> lambdas = new ArrayList<>();
+        for (MethodDescriptor target : getInvokedMethodTargets(cls, bootstrapIndex, cp)) {
+            if (slashedClassName.equals(target.getSlashedClassName()) && target.getName().startsWith(LAMBDA_METHOD_PREFIX)) {
+                lambdas.add(target);
+            }
+        }
+        return lambdas;
+    }
+
+    /**
+     * Returns whether a bootstrap method of a Java class is a method of {@code java.lang.invoke.LambdaMetafactory}
+     * ({@code metafactory} or {@code altMetafactory}), i.e. whether the {@code invokedynamic} instructions using it create
+     * lambdas or method references.
+     *
+     * @param cls            the java class whose bootstrap method attribute is consulted
+     * @param bootstrapIndex the index of the bootstrap method
+     * @return true if the bootstrap method is a {@code LambdaMetafactory} method; false if it is not, or if the class has no
+     *         bootstrap method attribute, the index is out of range or the bootstrap method handle is invalid
+     */
+    public static boolean isLambdaMetafactory(JavaClass cls, int bootstrapIndex) {
+        BootstrapMethod[] bootstrapMethods = getBootstrapMethods(cls);
+        if (bootstrapMethods == null || bootstrapIndex < 0 || bootstrapIndex >= bootstrapMethods.length) {
+            return false;
+        }
+        ConstantPool cp = cls.getConstantPool();
+        Constant handle = cp.getConstant(bootstrapMethods[bootstrapIndex].getBootstrapMethodRef());
+        if (!(handle instanceof ConstantMethodHandle)) {
+            return false;
+        }
+        Constant ref = cp.getConstant(((ConstantMethodHandle) handle).getReferenceIndex());
+        if (!(ref instanceof ConstantCP)) {
+            return false;
+        }
+        return LAMBDA_METAFACTORY.equals(cp.getConstantString(((ConstantCP) ref).getClassIndex(), Const.CONSTANT_Class));
+    }
+
     private static BootstrapMethod findBootstrapMethod(JavaClass cls, int index) {
+        BootstrapMethod[] bootstrapMethods = getBootstrapMethods(cls);
+        return bootstrapMethods == null ? null : bootstrapMethods[index];
+    }
+
+    private static BootstrapMethod @Nullable [] getBootstrapMethods(JavaClass cls) {
         for (Attribute attr : cls.getAttributes()) {
             if (attr instanceof BootstrapMethods) {
-                return ((BootstrapMethods) attr).getBootstrapMethods()[index];
+                return ((BootstrapMethods) attr).getBootstrapMethods();
             }
         }
         return null;
@@ -187,7 +243,6 @@ public class BootstrapMethodsUtil {
         } catch (ClassGenException e) {
             return Collections.emptyList();
         }
-        String slashedClassName = ClassName.toSlashedClassName(cls.getClassName());
         ConstantPool cp = cls.getConstantPool();
         List<MethodAnnotation> lambdas = new ArrayList<>();
         for (InstructionHandle handle : instructions) {
@@ -196,10 +251,8 @@ public class BootstrapMethodsUtil {
                 continue;
             }
             ConstantInvokeDynamic constDyn = cp.getConstant(((INVOKEDYNAMIC) instruction).getIndex());
-            for (MethodDescriptor target : getInvokedMethodTargets(cls, constDyn.getBootstrapMethodAttrIndex(), cp)) {
-                if (slashedClassName.equals(target.getSlashedClassName()) && target.getName().startsWith(LAMBDA_METHOD_PREFIX)) {
-                    lambdas.add(MethodAnnotation.fromMethodDescriptor(target));
-                }
+            for (MethodDescriptor target : getLambdaMethodTargets(cls, constDyn.getBootstrapMethodAttrIndex(), cp)) {
+                lambdas.add(MethodAnnotation.fromMethodDescriptor(target));
             }
         }
         return lambdas;
