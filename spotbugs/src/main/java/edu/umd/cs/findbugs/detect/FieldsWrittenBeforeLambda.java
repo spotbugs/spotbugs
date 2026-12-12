@@ -57,7 +57,8 @@ import edu.umd.cs.findbugs.classfile.MethodDescriptor;
 import edu.umd.cs.findbugs.util.BootstrapMethodsUtil;
 
 /**
- * Computes which instance fields of {@code this} are definitely initialized before a lambda of the class is created.
+ * Computes which instance fields of {@code this} are definitely written, with a value that is not possibly null, before
+ * a lambda of the class is created.
  * <p>
  * javac and ECJ compile a lambda body into a separate synthetic method ({@code lambda$...}) that is created by an
  * {@code invokedynamic} instruction of the enclosing method. {@link UnreadFields} uses this class to decide whether a
@@ -89,19 +90,19 @@ import edu.umd.cs.findbugs.util.BootstrapMethodsUtil;
  * {@code f} has been initialized no code can make it null again, so it is still non-null whenever the body runs. For the
  * same reason the analysis is gen-only: nothing executed between the write and the creation can invalidate the field.
  */
-final class LambdaFieldInitialization {
+final class FieldsWrittenBeforeLambda {
 
     private final ClassContext classContext;
 
     /** Creation sites of each lambda method of this class, keyed by name + signature. */
     private final Map<String, List<CreationSite>> creationSites = new HashMap<>();
 
-    /** Fields definitely initialized when a lambda is created, keyed by name + signature. */
-    private final Map<String, Set<FieldDescriptor>> entryFacts = new HashMap<>();
+    /** Fields definitely written before each lambda method of this class is created, keyed by name + signature. */
+    private final Map<String, Set<FieldDescriptor>> writesBeforeCreationByLambda = new HashMap<>();
 
     private final Set<String> inProgress = new HashSet<>();
 
-    private final Map<Method, Dataflow<FieldWrites, Analysis>> dataflows = new HashMap<>();
+    private final Map<Method, Dataflow<FieldWrites, DefiniteFieldWriteAnalysis>> dataflows = new HashMap<>();
 
     private static final class CreationSite {
         final Method creator;
@@ -114,18 +115,18 @@ final class LambdaFieldInitialization {
         }
     }
 
-    LambdaFieldInitialization(ClassContext classContext) throws CFGBuilderException {
+    FieldsWrittenBeforeLambda(ClassContext classContext) throws CFGBuilderException {
         this.classContext = classContext;
         JavaClass javaClass = classContext.getJavaClass();
         collectCreationSites(javaClass);
     }
 
     /**
-     * @return true if {@code field} of {@code this} is definitely initialized with a value that is not possibly null on
+     * @return true if {@code field} of {@code this} is definitely written with a value that is not possibly null on
      *         every path to every creation of lambda method {@code method} (condition (a))
      */
-    boolean isInitializedAt(Method method, XField field) {
-        return getEntryFact(method).contains(field.getFieldDescriptor());
+    boolean isWrittenBeforeCreation(Method method, XField field) {
+        return getWritesBeforeCreation(method).contains(field.getFieldDescriptor());
     }
 
     private static String key(String name, String signature) {
@@ -162,12 +163,12 @@ final class LambdaFieldInitialization {
     }
 
     /**
-     * Fields definitely initialized when {@code method} starts executing: empty for ordinary methods, the intersection
+     * Fields definitely written before {@code method} starts executing: empty for ordinary methods, the intersection
      * over all creation sites for lambda methods.
      */
-    private Set<FieldDescriptor> getEntryFact(Method method) {
+    private Set<FieldDescriptor> getWritesBeforeCreation(Method method) {
         String key = key(method.getName(), method.getSignature());
-        Set<FieldDescriptor> cached = entryFacts.get(key);
+        Set<FieldDescriptor> cached = writesBeforeCreationByLambda.get(key);
         if (cached != null) {
             return cached;
         }
@@ -193,7 +194,7 @@ final class LambdaFieldInitialization {
             inProgress.remove(key);
         }
         Set<FieldDescriptor> entry = result == null ? Set.of() : result;
-        entryFacts.put(key, entry);
+        writesBeforeCreationByLambda.put(key, entry);
         return entry;
     }
 
@@ -221,10 +222,11 @@ final class LambdaFieldInitialization {
         }
     }
 
-    private Dataflow<FieldWrites, Analysis> getDataflow(Method method) throws CFGBuilderException, DataflowAnalysisException {
-        Dataflow<FieldWrites, Analysis> dataflow = dataflows.get(method);
+    private Dataflow<FieldWrites, DefiniteFieldWriteAnalysis> getDataflow(Method method) throws CFGBuilderException, DataflowAnalysisException {
+        Dataflow<FieldWrites, DefiniteFieldWriteAnalysis> dataflow = dataflows.get(method);
         if (dataflow == null) {
-            Analysis analysis = new Analysis(method, classContext.getConstantPoolGen(), getEntryFact(method));
+            Set<FieldDescriptor> entry = getWritesBeforeCreation(method);
+            DefiniteFieldWriteAnalysis analysis = new DefiniteFieldWriteAnalysis(method, classContext.getConstantPoolGen(), entry);
             dataflow = new Dataflow<>(classContext.getCFG(method), analysis);
             dataflow.execute();
             dataflows.put(method, dataflow);
@@ -232,7 +234,7 @@ final class LambdaFieldInitialization {
         return dataflow;
     }
 
-    /** Set of fields of {@code this} definitely initialized; TOP means "unreachable". */
+    /** Set of fields of {@code this} definitely written; TOP means "unreachable". */
     static final class FieldWrites {
         private boolean top;
 
@@ -246,14 +248,14 @@ final class LambdaFieldInitialization {
     }
 
     /** Forward must-analysis (meet = intersection) generating the fields of {@code this} written with a non-null value. */
-    private final class Analysis extends ForwardDataflowAnalysis<FieldWrites> {
+    private final class DefiniteFieldWriteAnalysis extends ForwardDataflowAnalysis<FieldWrites> {
         private final Method method;
 
         private final ConstantPoolGen cpg;
 
         private final Set<FieldDescriptor> entry;
 
-        Analysis(Method method, ConstantPoolGen cpg, Set<FieldDescriptor> entry) throws CFGBuilderException {
+        DefiniteFieldWriteAnalysis(Method method, ConstantPoolGen cpg, Set<FieldDescriptor> entry) throws CFGBuilderException {
             super(classContext.getDepthFirstSearch(method));
             this.method = method;
             this.cpg = cpg;
