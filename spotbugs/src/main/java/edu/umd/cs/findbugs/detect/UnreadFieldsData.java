@@ -39,10 +39,10 @@ public class UnreadFieldsData {
     final Map<XField, Set<ProgramPoint>> assumedNonNull = new HashMap<>();
 
     /**
-     * Places in lambda bodies where a field is assumed non-null, but the field is definitely initialized before the lambda
+     * Places in lambda bodies where a field is assumed non-null, but the field is definitely written before the lambda
      * is created. They are moved to {@link #assumedNonNull} in {@code report()} unless the field is stable.
      */
-    final Map<XField, Set<ProgramPoint>> lambdaAssumedNonNull = new HashMap<>();
+    final Map<XField, Set<ProgramPoint>> lambdaReadsPendingStability = new HashMap<>();
 
     /** Instance fields with at least one write of a value that is possibly null. */
     final Set<XField> possiblyNullWrittenFields = new HashSet<>();
