@@ -44,6 +44,10 @@ public abstract class BackwardDataflowAnalysis<Fact> extends AbstractDataflowAna
         return rdfs;
     }
 
+    protected DepthFirstSearch getDepthFirstSearch() {
+        return dfs;
+    }
+
     @Override
     public boolean isForwards() {
         return false;
