@@ -127,11 +127,11 @@ public class UnreadFields extends OpcodeStackDetector {
 
     boolean hasNativeMethods;
 
-    /** Lazily computed per class, see {@link #isInitializedBeforeLambdaCreation(XField, Item)}. */
-    private @Nullable LambdaFieldInitialization lambdaFieldInitialization;
+    /** Lazily computed per class, see {@link #isWrittenBeforeLambdaCreation(XField, Item)}. */
+    private @Nullable FieldsWrittenBeforeLambda fieldsWrittenBeforeLambda;
 
-    /** Set when {@link #lambdaFieldInitialization} could not be computed for the current class; not retried. */
-    private boolean lambdaFieldInitializationFailed;
+    /** Set when {@link #fieldsWrittenBeforeLambda} could not be computed for the current class; not retried. */
+    private boolean fieldsWrittenBeforeLambdaFailed;
 
     /** Locations of the current method indexed by pc, built on demand by {@link #getTopValueAtPC}; reset per method. */
     private @Nullable Map<Integer, List<Location>> locationsByPC;
@@ -172,8 +172,8 @@ public class UnreadFields extends OpcodeStackDetector {
     @Override
     public void visit(JavaClass obj) {
         data.calledFromConstructors.clear();
-        lambdaFieldInitialization = null;
-        lambdaFieldInitializationFailed = false;
+        fieldsWrittenBeforeLambda = null;
+        fieldsWrittenBeforeLambdaFailed = false;
         hasNativeMethods = false;
         sawSelfCallInConstructor = false;
         publicOrProtectedConstructor = false;
@@ -273,8 +273,8 @@ public class UnreadFields extends OpcodeStackDetector {
         data.myFields.clear();
         data.allMyFields.clear();
         data.calledFromConstructors.clear();
-        lambdaFieldInitialization = null;
-        lambdaFieldInitializationFailed = false;
+        fieldsWrittenBeforeLambda = null;
+        fieldsWrittenBeforeLambdaFailed = false;
     }
 
     @Override
@@ -789,8 +789,8 @@ public class UnreadFields extends OpcodeStackDetector {
                     }
 
                     // Condition (a) for a read in a lambda body; report() moves the point back unless the field is stable
-                    Map<XField, Set<ProgramPoint>> places = isInitializedBeforeLambdaCreation(f, item)
-                            ? data.lambdaAssumedNonNull
+                    Map<XField, Set<ProgramPoint>> places = isWrittenBeforeLambdaCreation(f, item)
+                            ? data.lambdaReadsPendingStability
                             : data.assumedNonNull;
                     addProgramPoint(places, f, new ProgramPoint(this));
                     if (DEBUG) {
@@ -863,7 +863,7 @@ public class UnreadFields extends OpcodeStackDetector {
                 }
                 if (writingNonNull) {
                     data.assumedNonNull.remove(f);
-                    data.lambdaAssumedNonNull.remove(f);
+                    data.lambdaReadsPendingStability.remove(f);
                 }
             } else {
                 data.writtenOutsideOfInitializationFields.add(f);
@@ -1015,23 +1015,23 @@ public class UnreadFields extends OpcodeStackDetector {
      * A lambda body is compiled into a separate synthetic method, so a read of a field there is not preceded by the write
      * performed in the method creating the lambda. Check condition (a): the field of {@code this} is initialized with a
      * value that is not possibly null on every path to every creation of the lambda. Condition (b), the stability of the
-     * field, is checked in {@link #report()}. See {@link LambdaFieldInitialization}.
+     * field, is checked in {@link #report()}. See {@link FieldsWrittenBeforeLambda}.
      */
-    private boolean isInitializedBeforeLambdaCreation(XField f, Item item) {
+    private boolean isWrittenBeforeLambdaCreation(XField f, Item item) {
         Method method = getMethod();
         if (method.isStatic() || !method.getName().startsWith("lambda$") || item.getFieldLoadedFromRegister() != 0
-                || lambdaFieldInitializationFailed) {
+                || fieldsWrittenBeforeLambdaFailed) {
             return false;
         }
         try {
-            if (lambdaFieldInitialization == null) {
-                lambdaFieldInitialization = new LambdaFieldInitialization(getClassContext());
+            if (fieldsWrittenBeforeLambda == null) {
+                fieldsWrittenBeforeLambda = new FieldsWrittenBeforeLambda(getClassContext());
             }
-            return lambdaFieldInitialization.isInitializedAt(method, f);
+            return fieldsWrittenBeforeLambda.isWrittenBeforeCreation(method, f);
         } catch (CheckedAnalysisException | RuntimeException e) {
-            lambdaFieldInitializationFailed = true;
-            lambdaFieldInitialization = null;
-            AnalysisContext.logError("Error computing lambda field initialization for " + getDottedClassName(), e);
+            fieldsWrittenBeforeLambdaFailed = true;
+            fieldsWrittenBeforeLambda = null;
+            AnalysisContext.logError("Error computing fields written before lambda creation for " + getDottedClassName(), e);
             return false;
         }
     }
@@ -1157,7 +1157,7 @@ public class UnreadFields extends OpcodeStackDetector {
      * {@code reflectiveAccessTracker.resolve()}.
      */
     private void moveUnstableLambdaReadsToAssumedNonNull() {
-        for (Map.Entry<XField, Set<ProgramPoint>> entry : data.lambdaAssumedNonNull.entrySet()) {
+        for (Map.Entry<XField, Set<ProgramPoint>> entry : data.lambdaReadsPendingStability.entrySet()) {
             XField f = entry.getKey();
             if (entry.getValue().isEmpty() || isStableField(f)) {
                 continue;
