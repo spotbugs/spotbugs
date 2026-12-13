@@ -19,9 +19,13 @@
 
 package edu.umd.cs.findbugs.ba.deref;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.apache.bcel.Const;
@@ -76,6 +80,7 @@ import edu.umd.cs.findbugs.ba.vna.AvailableLoad;
 import edu.umd.cs.findbugs.ba.vna.ValueNumber;
 import edu.umd.cs.findbugs.ba.vna.ValueNumberDataflow;
 import edu.umd.cs.findbugs.ba.vna.ValueNumberFrame;
+import edu.umd.cs.findbugs.graph.DFSEdgeTypes;
 import edu.umd.cs.findbugs.util.Values;
 import edu.umd.cs.findbugs.visitclass.Util;
 
@@ -111,6 +116,7 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
     private final ValueNumberDataflow vnaDataflow;
 
     private final AssertionMethods assertionMethods;
+    private final Map<BasicBlock, LoopHeaderPath> loopHeaderPaths = new HashMap<>();
 
     private IsNullValueDataflow invDataflow;
 
@@ -729,7 +735,8 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
         meetInto(fact, edge, result, false);
     }
 
-    public void meetInto(UnconditionalValueDerefSet fact, Edge edge, UnconditionalValueDerefSet result, boolean onlyEdge) {
+    public void meetInto(UnconditionalValueDerefSet fact, Edge edge, UnconditionalValueDerefSet result, boolean onlyEdge)
+            throws DataflowAnalysisException {
         if (isExceptionEdge(edge) && !onlyEdge) {
             if (DEBUG) {
                 System.out.println("Skipping exception edge");
@@ -741,8 +748,12 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
         // Edge transfer function
         if (isFactValid(fact)) {
             fact = propagateDerefSetsToMergeInputValues(fact, edge);
+            boolean loopBackEdge = isLoopBackEdge(edge);
+            if (loopBackEdge) {
+                fact = propagateLoopCarriedConstantDerefs(fact, edge);
+            }
             if (invDataflow != null) {
-                knownNonnullOnBranch = findValueKnownNonnullOnBranch(fact, edge);
+                knownNonnullOnBranch = findValueKnownNonnullOnBranch(edge);
                 if (knownNonnullOnBranch != null) {
                     fact = duplicateFact(fact);
                     fact.clearDerefSet(knownNonnullOnBranch);
@@ -898,6 +909,182 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
     }
 
     /**
+     * On a loop back edge, a constant value (e.g. {@code null}) carried into a
+     * phi node of the loop header is unconditionally dereferenced if, on
+     * <em>every</em> non-exception successor of the header, either the phi
+     * node or the constant itself is unconditionally dereferenced.
+     * <p>
+     * {@link #propagateDerefSetsToMergeInputValues(UnconditionalValueDerefSet, Edge)}
+     * only translates phi to input after the successors have been intersected.
+     * At a loop header that loses this information: the exit dereferences the
+     * phi node, while the loop body overwrites the local with the constant
+     * again, so the body dereferences the constant and not the phi node.
+     * Every evaluation of a literal constant produces the same value, so
+     * a dereference after a later assignment applies to that same value.
+     * A phi can inherit {@link ValueNumber#CONSTANT_VALUE} from its inputs
+     * and still represent different values depending on the path taken.
+     * </p>
+     *
+     * @param fact
+     *            the fact on the back edge after phi translation
+     * @param backEdge
+     *            the back edge into the loop header
+     * @return possibly-modified dataflow value
+     */
+    private UnconditionalValueDerefSet propagateLoopCarriedConstantDerefs(UnconditionalValueDerefSet fact, Edge backEdge)
+            throws DataflowAnalysisException {
+        BasicBlock header = backEdge.getTarget();
+        ValueNumberFrame bodyValueNumberFrame = vnaDataflow.getResultFact(backEdge.getSource());
+        ValueNumberFrame headerValueNumberFrame = vnaDataflow.getStartFact(header);
+        if (!bodyValueNumberFrame.isValid() || !headerValueNumberFrame.isValid()
+                || bodyValueNumberFrame.getNumLocals() != headerValueNumberFrame.getNumLocals()) {
+            return fact;
+        }
+
+        UnconditionalValueDerefSet result = fact;
+        List<UnconditionalValueDerefSet> successorFacts = null;
+        for (int i = 0; i < bodyValueNumberFrame.getNumLocals(); i++) {
+            ValueNumber constantVN = bodyValueNumberFrame.getValue(i);
+            ValueNumber phiVN = headerValueNumberFrame.getValue(i);
+            if (constantVN.equals(phiVN) || !isLiteralConstant(constantVN)
+                    || !phiVN.hasFlag(ValueNumber.PHI_NODE) || result.isUnconditionallyDereferenced(constantVN)) {
+                continue;
+            }
+            if (successorFacts == null) {
+                successorFacts = getHeaderSuccessorFacts(header);
+                if (successorFacts == null) {
+                    return result;
+                }
+            }
+
+            Set<Location> derefLocations = new HashSet<>();
+            boolean derefOnEverySuccessor = true;
+            boolean phiDerefOnSomeSuccessor = false;
+            for (UnconditionalValueDerefSet successorFact : successorFacts) {
+                if (successorFact.isUnconditionallyDereferenced(phiVN)) {
+                    // the phi node, i.e. the value carried by this back edge
+                    derefLocations.addAll(successorFact.getUnconditionalDerefLocationSet(phiVN));
+                    phiDerefOnSomeSuccessor = true;
+                } else if (successorFact.isUnconditionallyDereferenced(constantVN)) {
+                    derefLocations.addAll(successorFact.getUnconditionalDerefLocationSet(constantVN));
+                } else {
+                    derefOnEverySuccessor = false;
+                    break;
+                }
+            }
+            if (derefOnEverySuccessor && phiDerefOnSomeSuccessor) {
+                if (result == fact) {
+                    result = duplicateFact(fact);
+                }
+                result.setDerefSet(constantVN, derefLocations);
+                if (DEBUG) {
+                    System.out.println("** Loop-carried constant " + constantVN + " (phi " + phiVN + ") dereferenced at "
+                            + derefLocations + " on " + backEdge);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** The single-successor edges in backward order, followed by the choices at the split. */
+    private static final class LoopHeaderPath {
+        private final List<Edge> prefix;
+        private final List<Edge> branches;
+
+        private LoopHeaderPath(List<Edge> prefix, List<Edge> branches) {
+            this.prefix = prefix;
+            this.branches = branches;
+        }
+    }
+
+    private LoopHeaderPath getLoopHeaderPath(BasicBlock header) {
+        return loopHeaderPaths.computeIfAbsent(header, this::findLoopHeaderPath);
+    }
+
+    private LoopHeaderPath findLoopHeaderPath(BasicBlock block) {
+        List<Edge> prefix = new ArrayList<>();
+        Set<BasicBlock> visited = new HashSet<>();
+        while (visited.add(block)) {
+            List<Edge> successors = new ArrayList<>();
+            for (Iterator<Edge> i = cfg.outgoingEdgeIterator(block); i.hasNext();) {
+                Edge edge = i.next();
+                if (!isExceptionEdge(edge)) {
+                    successors.add(edge);
+                }
+            }
+            if (successors.size() > 1) {
+                Collections.reverse(prefix);
+                return new LoopHeaderPath(prefix, successors);
+            }
+            if (successors.isEmpty() || isLoopBackEdge(successors.get(0))) {
+                break;
+            }
+            Edge edge = successors.get(0);
+            prefix.add(edge);
+            block = edge.getTarget();
+        }
+        return new LoopHeaderPath(List.of(), List.of());
+    }
+
+    /**
+     * Project each branch of the loop condition back to the start of the
+     * header before the branch facts are intersected. A potentially throwing
+     * instruction such as ARRAYLENGTH can put the branch in a later block.
+     *
+     * @return the valid branch facts, or null if any is BOTTOM or none is valid
+     */
+    private @Nullable List<UnconditionalValueDerefSet> getHeaderSuccessorFacts(BasicBlock header)
+            throws DataflowAnalysisException {
+        LoopHeaderPath path = getLoopHeaderPath(header);
+        List<UnconditionalValueDerefSet> facts = new ArrayList<>();
+        for (Edge branch : path.branches) {
+            UnconditionalValueDerefSet fact = projectLoopHeaderFact(getResultFact(branch.getTarget()), branch);
+            for (Edge edge : path.prefix) {
+                fact = projectLoopHeaderFact(fact, edge);
+            }
+            if (fact.isBottom()) {
+                return null;
+            }
+            // TOP branches have not contributed a fact yet. A later successor
+            // update triggers back-edge recomputation through its timestamp.
+            if (!fact.isTop()) {
+                facts.add(fact);
+            }
+        }
+        return facts.isEmpty() ? null : facts;
+    }
+
+    private UnconditionalValueDerefSet projectLoopHeaderFact(UnconditionalValueDerefSet fact, Edge edge)
+            throws DataflowAnalysisException {
+        if (!isFactValid(fact)) {
+            return fact;
+        }
+        UnconditionalValueDerefSet translated = propagateDerefSetsToMergeInputValues(fact, edge);
+        // Edge translation drops dead values. A later assignment of the same
+        // constant still dereferences that constant, even if it is dead here.
+        for (ValueNumber value : fact.getValueNumbersThatAreUnconditionallyDereferenced()) {
+            if (isLiteralConstant(value)) {
+                for (Location location : fact.getUnconditionalDerefLocationSet(value)) {
+                    translated.addDeref(value, location);
+                }
+            }
+        }
+        if (invDataflow != null) {
+            ValueNumber knownNonnull = findValueKnownNonnullOnBranch(edge);
+            if (knownNonnull != null) {
+                translated.clearDerefSet(knownNonnull);
+            }
+        }
+        UnconditionalValueDerefSet result = createFact();
+        transfer(edge.getSource(), null, translated, result);
+        return result;
+    }
+
+    private static boolean isLiteralConstant(ValueNumber value) {
+        return value.hasFlag(ValueNumber.CONSTANT_VALUE) && !value.hasFlag(ValueNumber.PHI_NODE);
+    }
+
+    /**
      * Return a duplicate of given dataflow fact.
      *
      * @param fact
@@ -915,13 +1102,11 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
      * Clear deref sets of values if this edge is the non-null branch of an if
      * comparison.
      *
-     * @param fact
-     *            a datflow fact
      * @param edge
      *            edge to check
-     * @return possibly-modified dataflow fact
+     * @return the value known to be nonnull on that edge, if any
      */
-    private @Nullable ValueNumber findValueKnownNonnullOnBranch(UnconditionalValueDerefSet fact, Edge edge) {
+    private @Nullable ValueNumber findValueKnownNonnullOnBranch(Edge edge) {
 
         IsNullValueFrame invFrame = invDataflow.getResultFact(edge.getSource());
         if (!invFrame.isValid()) {
@@ -983,6 +1168,22 @@ public class UnconditionalValueDerefAnalysis extends BackwardDataflowAnalysis<Un
     @Override
     public int getLastUpdateTimestamp(UnconditionalValueDerefSet fact) {
         return fact.getLastUpdateTimestamp();
+    }
+
+    private boolean isLoopBackEdge(Edge edge) {
+        return getDepthFirstSearch().getDFSEdgeType(edge) == DFSEdgeTypes.BACK_EDGE && !isExceptionEdge(edge);
+    }
+
+    @Override
+    public int getEdgeLastUpdateTimestamp(Edge edge, UnconditionalValueDerefSet predecessorFact) {
+        int timestamp = getLastUpdateTimestamp(predecessorFact);
+        if (isFactValid(predecessorFact) && isLoopBackEdge(edge)) {
+            // Projecting the header's branches reads these facts directly.
+            for (Edge branch : getLoopHeaderPath(edge.getTarget()).branches) {
+                timestamp = Math.max(timestamp, getLastUpdateTimestamp(getResultFact(branch.getTarget())));
+            }
+        }
+        return timestamp;
     }
 
     @Override
