@@ -75,6 +75,33 @@ public class Issue2128 {
         return viaLocalRandom.nextInt(bound);
     }
 
+    public int localAlongsideCachedRandom(int bound) {
+        Random local = new Random();
+        instanceRandom = new Random();
+        return local.nextInt(bound);
+    }
+
+    public int storeLocalThenUse(int bound) {
+        Random local = new Random();
+        instanceRandom = local;
+        return local.nextInt(bound);
+    }
+
+    public int reusedLocal() {
+        Random local = new Random();
+        int first = local.nextInt();
+        return first + local.nextInt();
+    }
+
+    public int reusedInLoop(int iterations) {
+        Random local = new Random();
+        int result = 0;
+        for (int i = 0; i < iterations; i++) {
+            result += local.nextInt();
+        }
+        return result + local.nextInt();
+    }
+
     public int localUsedOnce(int bound) {
         Random local = new Random();
         return local.nextInt(bound);
