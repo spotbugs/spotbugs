@@ -22,6 +22,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Analysis errors printed to the console now include the cause of the exception ([#1032](https://github.com/spotbugs/spotbugs/issues/1032))
 - Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
 - Fix repeated parsing of the same classes when an analysis uses more than 10,000 classes ([#4522](https://github.com/spotbugs/spotbugs/issues/4522))
+- Filter files with an unknown element, such as a lowercase `<or>`, are now rejected. The element used to be skipped together with its children, which could leave an empty `<Match>` that excluded every bug ([#3837](https://github.com/spotbugs/spotbugs/issues/3837))
 
 ### Removed
 - Remove premature support for jakarta.annotation.concurrent.* annotations, as no corresponding Jakarta annotation package exists. Concurrency annotations remain supported through JSR-305 and JCIP. ([#4431](https://github.com/spotbugs/spotbugs/pull/4431))

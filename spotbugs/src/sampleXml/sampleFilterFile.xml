@@ -13,8 +13,4 @@
     <Class name="~edu.umd.cs.findbugs.detect\.[^.]+"/>
     <Bug category="EXPERIMENTAL"/>
   </And>
-  <And>
-    <Designation designation="MOSTLY_HARMLESS"/>
-    <Bug pattern="SF_SWITCH_NO_DEFAULT"/>
-  </And>
 </FindBugsFilter>
