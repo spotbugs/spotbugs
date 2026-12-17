@@ -17,8 +17,7 @@ import edu.umd.cs.findbugs.classfile.IClassPath;
 
 class AnalysisCacheTest {
 
-    /** More than the default limit of cached results */
-    private static final int CLASS_COUNT = 10_001;
+    private static final int CLASS_COUNT = AnalysisCache.DEFAULT_RESULTS_TO_CACHE + 1;
 
     /**
      * @see <a href="https://github.com/spotbugs/spotbugs/issues/4522">GitHub issue</a>

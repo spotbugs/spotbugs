@@ -75,7 +75,7 @@ public class AnalysisCache implements IAnalysisCache {
     /**
      * Maximum number of results to cache. Plugins such as FindSecBugs are using the cache and using an unbounded map can lead to OOM errors on large projects
      */
-    private static final int DEFAULT_RESULTS_TO_CACHE = 10000;
+    static final int DEFAULT_RESULTS_TO_CACHE = 10000;
 
     //    private static final boolean ASSERTIONS_ENABLED = SystemProperties.ASSERTIONS_ENABLED;
 
