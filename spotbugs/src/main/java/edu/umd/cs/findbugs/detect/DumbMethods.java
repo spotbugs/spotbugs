@@ -20,6 +20,7 @@
 package edu.umd.cs.findbugs.detect;
 
 import java.math.BigDecimal;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -493,63 +494,70 @@ public class DumbMethods extends OpcodeStackDetector {
     private static final String CLASS_NAME_RANDOM = "java/util/Random";
 
     private final class RandomOnceSubDetector extends SubDetector {
-        /**
-         * True if a freshly created {@code Random} instance exists on ToS (Top op Stack)
-         */
-        private boolean freshRandomOnTos = false;
+        // The constructor PC follows the allocated object through local variable stores and loads.
+        private final Map<Integer, BugInstance> singleUses = new HashMap<>();
 
-        private boolean freshRandomOneBelowTos = false;
-
-        private int randomInitPC;
-
-        private final Map<Integer, BugInstance> pcToBugInstanceMap = new HashMap<>();
-
-        @Override
-        public void initMethod(Method method) {
-            freshRandomOnTos = false;
-            randomInitPC = 0;
-        }
+        private final BitSet candidates = new BitSet();
 
         @Override
         public void sawOpcode(int seen) {
-            if (seen == Const.INVOKEVIRTUAL) {
-                String classConstantOperand = getClassConstantOperand();
-                String nameConstantOperand = getNameConstantOperand();
-                if ((CLASS_NAME_RANDOM.equals(classConstantOperand) || "java/security/SecureRandom".equals(classConstantOperand))
-                        && !("doubles".equals(nameConstantOperand) || "ints".equals(nameConstantOperand) || "longs".equals(nameConstantOperand))
-                        && (freshRandomOnTos || freshRandomOneBelowTos)) {
+            if (seen == Const.INVOKESPECIAL && Const.CONSTRUCTOR_NAME.equals(getNameConstantOperand())
+                    && isRandom(getClassConstantOperand())) {
+                candidates.set(getPC());
+            }
+            if (candidates.isEmpty()) {
+                return;
+            }
+            if ((seen == Const.PUTSTATIC || seen == Const.PUTFIELD) && stack.getStackDepth() > 0) {
+                // Only the instance saved in the field escapes, not other locals in the same method.
+                discard(stack.getStackItem(0).getPC());
+            } else if (seen == Const.INVOKEVIRTUAL && isRandom(getClassConstantOperand())) {
+                String name = getNameConstantOperand();
+                int receiver = getNumberArguments(getSigConstantOperand());
+                if (receiver >= stack.getStackDepth()) {
+                    return;
+                }
+                int initPC = stack.getStackItem(receiver).getPC();
+                if (initPC < 0 || !candidates.get(initPC)) {
+                    return;
+                }
+                if (singleUses.containsKey(initPC) || "doubles".equals(name) || "ints".equals(name) || "longs".equals(name)) {
+                    discard(initPC);
+                    return;
+                }
+                singleUses.put(initPC, new BugInstance(DumbMethods.this, "DMI_RANDOM_USED_ONLY_ONCE", HIGH_PRIORITY)
+                        .addClassAndMethod(DumbMethods.this).addCalledMethod(DumbMethods.this).addSourceLine(DumbMethods.this));
+            } else if (isBranch(seen) && getBranchTarget() < getPC()) {
+                int loopStart = getBranchTarget();
+                int loopEnd = getPC();
+                // A Random created outside the loop can be reused on every iteration.
+                singleUses.entrySet().removeIf(entry -> {
+                    int pc = entry.getValue().getPrimarySourceLineAnnotation().getStartBytecode();
+                    if (entry.getKey() < loopStart && pc >= loopStart && pc <= loopEnd) {
+                        candidates.clear(entry.getKey());
+                        return true;
+                    }
+                    return false;
+                });
+            }
+        }
 
-                    pcToBugInstanceMap.put(getPC(), new BugInstance(DumbMethods.this, "DMI_RANDOM_USED_ONLY_ONCE", HIGH_PRIORITY)
-                            .addClassAndMethod(DumbMethods.this).addCalledMethod(DumbMethods.this).addSourceLine(DumbMethods.this));
-                }
+        private void discard(int initPC) {
+            if (initPC >= 0) {
+                candidates.clear(initPC);
+                singleUses.remove(initPC);
             }
-            if (seen == Const.INVOKESPECIAL) {
-                String classConstantOperand = getClassConstantOperand();
-                freshRandomOneBelowTos = freshRandomOnTos && isRegisterLoad();
-                if ((CLASS_NAME_RANDOM.equals(classConstantOperand) || "java/security/SecureRandom".equals(classConstantOperand))
-                        && Const.CONSTRUCTOR_NAME.equals(getNameConstantOperand())) {
-                    freshRandomOnTos = true;
-                    randomInitPC = getPC();
-                } else {
-                    freshRandomOnTos = false;
-                }
-            }
-            if (isBranch(seen)) {
-                int loopstart = getBranchTarget();
-                int loopend = getPC();
-                // if the Random init is before the loop, but the usage is inside
-                if (loopstart < loopend && randomInitPC < loopstart && randomInitPC > 0) {
-                    pcToBugInstanceMap.keySet().removeIf(pc -> pc >= loopstart && pc <= loopend);
-                }
-            }
+        }
+
+        private boolean isRandom(@SlashedClassName String className) {
+            return CLASS_NAME_RANDOM.equals(className) || "java/security/SecureRandom".equals(className);
         }
 
         @Override
         public void afterMethod(Method method) {
-            for (Map.Entry<Integer, BugInstance> entry : pcToBugInstanceMap.entrySet()) {
-                bugReporter.reportBug(entry.getValue());
-            }
-            pcToBugInstanceMap.clear();
+            singleUses.values().forEach(bugReporter::reportBug);
+            singleUses.clear();
+            candidates.clear();
         }
     }
 
