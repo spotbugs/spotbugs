@@ -56,6 +56,17 @@ public class FindDoubleCheck extends OpcodeStackDetector {
 
     FieldAnnotation pendingFieldLoad;
 
+    /**
+     * Field read inside the current synchronized region, while waiting for the
+     * null check that guards its initialization. The re-read of the field may be
+     * routed through a call, which hides the field reference from the tested
+     * value, so the read is tracked structurally instead of by opcode distance.
+     */
+    FieldAnnotation fieldReadInSyncRegion;
+
+    /** Nesting depth of monitorenter/monitorexit in the current method. */
+    int monitorDepth;
+
     XField currentDoubleCheckField;
 
     int countSinceGetReference;
@@ -85,6 +96,8 @@ public class FindDoubleCheck extends OpcodeStackDetector {
         countSinceGetBoolean = 1000;
         sawMonitorEnter = false;
         pendingFieldLoad = null;
+        fieldReadInSyncRegion = null;
+        monitorDepth = 0;
         currentDoubleCheckField = null;
     }
 
@@ -98,11 +111,18 @@ public class FindDoubleCheck extends OpcodeStackDetector {
 
         if (seen == Const.MONITORENTER) {
             sawMonitorEnter = true;
+            monitorDepth++;
+        } else if (seen == Const.MONITOREXIT && monitorDepth > 0) {
+            monitorDepth--;
+            fieldReadInSyncRegion = null;
         }
         if (seen == Const.GETFIELD || seen == Const.GETSTATIC) {
             pendingFieldLoad = FieldAnnotation.fromReferencedField(this);
             if (DEBUG) {
                 System.out.println("\t" + pendingFieldLoad);
+            }
+            if (monitorDepth > 0) {
+                fieldReadInSyncRegion = pendingFieldLoad;
             }
             String sig = getSigConstantOperand();
             if ("Z".equals(sig)) {
@@ -161,8 +181,28 @@ public class FindDoubleCheck extends OpcodeStackDetector {
                     break;
                 }
             }
+            // The re-read of the field inside the synchronized region may be routed
+            // through a call, which hides the field reference from the tested value, so
+            // the null check misses the opcode window counted above. Recognize the
+            // guarded initialization structurally instead: the field is read inside this
+            // synchronized region and a forward branch tests a value for null. Stage 3
+            // still requires the matching PUTFIELD of the same field, which keeps the
+            // report tied to an actual guarded initialization.
+            if ((seen == Const.IFNULL || seen == Const.IFNONNULL)
+                    && monitorDepth > 0 && fieldReadInSyncRegion != null
+                    && fields.contains(fieldReadInSyncRegion) && getBranchOffset() >= 0) {
+                endPC = getPC();
+                stage++;
+                twice.add(fieldReadInSyncRegion);
+                break;
+            }
             count++;
-            if (count > 10) {
+            // While the synchronized region holds a read of a field that passed the
+            // outer null check, keep looking for the guarded initialization: the value
+            // may travel arbitrarily far through calls before the inner null check.
+            boolean guardingReadIsInScope = monitorDepth > 0 && fieldReadInSyncRegion != null
+                    && fields.contains(fieldReadInSyncRegion);
+            if (count > 10 && !guardingReadIsInScope) {
                 stage = 0;
             }
             break;
