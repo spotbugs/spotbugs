@@ -505,6 +505,10 @@ public class SAXBugCollectionHandler extends DefaultHandler {
             addMatcher(new SourceMatcher(getRequiredAttribute(attributes, "name", qName)));
         } else if ("Annotation".equals(qName)) {
             addMatcher(new AnnotationMatcher(getRequiredAttribute(attributes, "name", qName)));
+        } else if (FIND_BUGS_FILTER.equals(topLevelName)) {
+            // Skipping it would also skip its children, and an empty <Match> matches every bug.
+            // Filters saved in analysis results stay lenient, as older versions wrote elements such as <Designation>.
+            throw new SAXException("Unknown filter element <" + qName + ">");
         }
         nextMatchedIsDisabled = false;
     }
