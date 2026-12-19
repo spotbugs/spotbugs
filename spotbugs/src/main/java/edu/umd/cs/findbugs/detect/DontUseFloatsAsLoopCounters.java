@@ -1,18 +1,21 @@
 package edu.umd.cs.findbugs.detect;
 
 import org.apache.bcel.Const;
+import org.apache.bcel.classfile.Code;
 
 import edu.umd.cs.findbugs.BugInstance;
 import edu.umd.cs.findbugs.BugReporter;
 import edu.umd.cs.findbugs.StatelessDetector;
 import edu.umd.cs.findbugs.bcel.OpcodeStackDetector;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
 public class DontUseFloatsAsLoopCounters extends OpcodeStackDetector implements StatelessDetector {
 
     private final BugReporter bugReporter;
+    private final Map<Integer, Integer> lastAdditiveStore = new HashMap<>();
 
     private static final Map<Integer, Integer> FLOAT_LOADERS = Map.of(
             (int) Const.FLOAD, 2,
@@ -27,8 +30,10 @@ public class DontUseFloatsAsLoopCounters extends OpcodeStackDetector implements 
             (int) Const.DLOAD_3, 1);
 
     private static final Map<Integer, Integer> FLOAT_CONSTANT_PUSHERS = Map.of(
+            (int) Const.FCONST_0, 1,
             (int) Const.FCONST_1, 1,
             (int) Const.FCONST_2, 1,
+            (int) Const.DCONST_0, 1,
             (int) Const.DCONST_1, 1,
             (int) Const.LDC, 2,
             (int) Const.LDC_W, 3,
@@ -63,37 +68,52 @@ public class DontUseFloatsAsLoopCounters extends OpcodeStackDetector implements 
     }
 
     @Override
+    public void visit(Code obj) {
+        lastAdditiveStore.clear();
+        super.visit(obj);
+    }
+
+    @Override
     public void sawOpcode(int seen) {
-        if ((seen == Const.GOTO || seen == Const.GOTO_W) &&
-                getBranchTarget() < getPC() &&
-                checkLoopEnd() && checkLoopStart(getBranchTarget())) {
-            bugReporter.reportBug(new BugInstance(this, "FL_FLOATS_AS_LOOP_COUNTERS", NORMAL_PRIORITY)
-                    .addClassAndMethod(this).addSourceLine(this, getBranchTarget()));
+        if (FLOAT_STORERS.contains(seen)) {
+            int register = getRegisterOperand();
+            if (FLOAT_ADDITIVE_OPS.contains(getPrevOpcode(1))) {
+                lastAdditiveStore.put(register, getPC());
+            } else {
+                lastAdditiveStore.remove(register);
+            }
+        } else if ((seen == Const.GOTO || seen == Const.GOTO_W) && getBranchTarget() < getPC()) {
+            int loopStart = getBranchTarget();
+            int counterRegister = getLoopCounterRegister(loopStart);
+            // The counter may be updated anywhere in the loop body before the backward branch.
+            if (counterRegister >= 0 && lastAdditiveStore.getOrDefault(counterRegister, -1) > loopStart) {
+                bugReporter.reportBug(new BugInstance(this, "FL_FLOATS_AS_LOOP_COUNTERS", NORMAL_PRIORITY)
+                        .addClassAndMethod(this).addSourceLine(this, loopStart));
+            }
         }
     }
 
-    private boolean checkLoopEnd() {
-        return FLOAT_STORERS.contains(getPrevOpcode(1)) &&
-                FLOAT_ADDITIVE_OPS.contains(getPrevOpcode(2));
-    }
-
-    private boolean checkLoopStart(int startPC) {
-        if (!FLOAT_LOADERS.containsKey(getCodeByte(startPC))) {
-            return false;
+    private int getLoopCounterRegister(int startPC) {
+        int loadOpcode = getCodeByte(startPC);
+        if (!FLOAT_LOADERS.containsKey(loadOpcode)) {
+            return -1;
         }
 
-        int nextPC = startPC + FLOAT_LOADERS.get(getCodeByte(startPC));
+        int nextPC = startPC + FLOAT_LOADERS.get(loadOpcode);
 
         if (!FLOAT_CONSTANT_PUSHERS.containsKey(getCodeByte(nextPC))) {
-            return false;
+            return -1;
         }
 
         nextPC += FLOAT_CONSTANT_PUSHERS.get(getCodeByte(nextPC));
 
-        if (!FLOAT_COMPARERS.contains(getCodeByte(nextPC++))) {
-            return false;
+        if (!FLOAT_COMPARERS.contains(getCodeByte(nextPC++)) || !isBranch(getCodeByte(nextPC))) {
+            return -1;
         }
 
-        return isBranch(getCodeByte(nextPC));
+        if (loadOpcode == Const.FLOAD || loadOpcode == Const.DLOAD) {
+            return getCodeByte(startPC + 1);
+        }
+        return loadOpcode >= Const.DLOAD_0 ? loadOpcode - Const.DLOAD_0 : loadOpcode - Const.FLOAD_0;
     }
 }

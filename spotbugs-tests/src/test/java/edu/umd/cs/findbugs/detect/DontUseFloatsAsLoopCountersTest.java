@@ -23,4 +23,16 @@ class DontUseFloatsAsLoopCountersTest extends AbstractIntegrationTest {
         assertBugTypeCount("FL_FLOATS_AS_LOOP_COUNTERS", 1);
         assertBugInMethodAtLine("FL_FLOATS_AS_LOOP_COUNTERS", "FloatMath", "main", 5);
     }
+
+    @Test
+    void testIssue2241() {
+        performAnalysis("ghIssues/Issue2241.class");
+
+        assertBugTypeCount("FL_FLOATS_AS_LOOP_COUNTERS", 4);
+        assertBugInMethodAtLine("FL_FLOATS_AS_LOOP_COUNTERS", "ghIssues.Issue2241", "decrementFloat", 6);
+        assertBugInMethodAtLine("FL_FLOATS_AS_LOOP_COUNTERS", "ghIssues.Issue2241", "incrementBeforePrint", 14);
+        assertBugInMethodAtLine("FL_FLOATS_AS_LOOP_COUNTERS", "ghIssues.Issue2241", "decrementDoubleBeforePrint", 22);
+        assertBugInMethodAtLine("FL_FLOATS_AS_LOOP_COUNTERS", "ghIssues.Issue2241", "incrementInHigherLocalSlot", 30);
+        assertNoBugInMethod("FL_FLOATS_AS_LOOP_COUNTERS", "ghIssues.Issue2241", "unrelatedFloatUpdate");
+    }
 }
