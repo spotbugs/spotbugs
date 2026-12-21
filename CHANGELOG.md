@@ -5,6 +5,26 @@ This is the changelog for SpotBugs. This follows [Keep a Changelog v1.0.0](http:
 Currently the versioning policy of this project follows [Semantic Versioning v2.0.0](http://semver.org/spec/v2.0.0.html).
 
 ## Unreleased - 2026-??-??
+### Added
+- Add support for JSpecify type-use nullness annotations on fields. ([#4429](https://github.com/spotbugs/spotbugs/pull/4429))
+
+### Fixed
+- Fix `IL_INFINITE_LOOP` false positives for loops with floating-point comparisons ([#4435](https://github.com/spotbugs/spotbugs/pull/4435))
+- Dataflow no longer enables debug output automatically when an analysis exceeds the iteration threshold; detailed output now appears only when `dataflow.debug` is enabled explicitly ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
+- Fix `Iterative jump info didn't converge` analysis errors in loops that null-check a local variable and assign `null` to it ([#4419](https://github.com/spotbugs/spotbugs/issues/4419))
+- Fix `DB_DUPLICATE_BRANCHES` false negatives for identical inner if/else branches nested in an outer then branch ([#4436](https://github.com/spotbugs/spotbugs/issues/4436))
+- Fix `SA_FIELD_DOUBLE_ASSIGNMENT` false negative for `long` and `double` fields assigned twice in a field initializer ([#3975](https://github.com/spotbugs/spotbugs/issues/3975))
+- Fix `NP_METHOD_PARAMETER_TIGHTENS_ANNOTATION` and `NP_METHOD_RETURN_RELAXING_ANNOTATION` false positives when a type-use nullness annotation (e.g. JSpecify) is placed on a type argument rather than on the parameter or return type itself ([#4424](https://github.com/spotbugs/spotbugs/issues/4424))
+- Fix `StringIndexOutOfBoundsException` in `ClassName.isValidClassName()` for array descriptors without an element type, such as `[` ([#ISSUE](https://github.com/spotbugs/spotbugs/issues/ISSUE))
+- Fix `AT_NONATOMIC_OPERATIONS_ON_SHARED_VARIABLE`, `AT_STALE_THREAD_WRITE_OF_PRIMITIVE` and `AT_NONATOMIC_64BIT_PRIMITIVE` false positives on the fields of a non-static inner or anonymous class of a multi-threaded class, such as the cursor of an iterator ([#4398](https://github.com/spotbugs/spotbugs/issues/4398))
+- Fix the bug rank of plugins without their own `bugrank.txt`, such as find-sec-bugs: with `spotbugs.jar` on the class path (e.g. command line, Maven) the ranks of the core plugin were applied to them twice. Their bugs are now ranked like core bugs of the same category, e.g. `SECURITY` 5 instead of 10, so bugs which `-maxRank` or the default rank threshold of 20 used to hide are reported ([spotbugs-maven-plugin#144](https://github.com/spotbugs/spotbugs-maven-plugin/issues/144))
+- Fix analysis errors when dataflow debugging is enabled, caused by dumping dataflow facts before they were computed ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
+- Analysis errors printed to the console now include the cause of the exception ([#1032](https://github.com/spotbugs/spotbugs/issues/1032))
+- Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
+- Fix repeated parsing of the same classes when an analysis uses more than 10,000 classes ([#4522](https://github.com/spotbugs/spotbugs/issues/4522))
+
+### Removed
+- Remove premature support for jakarta.annotation.concurrent.* annotations, as no corresponding Jakarta annotation package exists. Concurrency annotations remain supported through JSR-305 and JCIP. ([#4431](https://github.com/spotbugs/spotbugs/pull/4431))
 
 ### Fixed
 - Fix `EI_EXPOSE_REP` and `EI_EXPOSE_REP2` false positives when a parameter is stored after being replaced by an unmodifiable copy only if it is not null, so that the field holds either the copy or null, and when the copy is made with `Stream.toList()` ([#4033](https://github.com/spotbugs/spotbugs/issues/4033))
