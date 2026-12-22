@@ -1,6 +1,7 @@
 package edu.umd.cs.findbugs;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -79,6 +80,34 @@ class TextUICommandLineTest {
         assertTrue(emacsFile.toFile().isFile());
         assertTrue(xdocsFile.toFile().isFile());
         assertTrue(textFile.toFile().isFile());
+    }
+
+    @Test
+    void reportsKeepMetadataAfterEmacsOutput(@TempDir Path dir) throws Exception {
+        Path input = Files.write(dir.resolve("Empty.class"), FindBugsTestCase.EMPTY_CLASS_DATA);
+        Path html = dir.resolve("report.html");
+        Path xml = dir.resolve("report.xml");
+        TextUICommandLine commandLine = new TextUICommandLine();
+        commandLine.getProject().addFile(input.toString());
+        commandLine.handleOptionWithArgument("-release", "1.2.3");
+        commandLine.handleOption("-emacs", "=" + dir.resolve("report.txt"));
+        commandLine.handleOption("-html", "=" + html);
+        commandLine.handleOption("-xml", "=" + xml);
+        try (FindBugs2 engine = new FindBugs2()) {
+            commandLine.configureEngine(engine);
+            engine.execute();
+        }
+
+        SortedBugCollection report = new SortedBugCollection();
+        report.readXML(xml.toFile());
+        assertThat(report.getReleaseName(), is("1.2.3"));
+        assertThat(report.getTimestamp(), is(commandLine.getProject().getTimestamp()));
+        ProjectStats stats = report.getProjectStats();
+        assertThat(stats.getNumClasses(), is(1));
+        assertTrue(stats.getReferencedClasses() > 0);
+        assertTrue(stats.getCodeSize() > 0);
+        assertTrue(stats.hasClassStats());
+        assertThat(Files.readString(html), containsString("in 1 class"));
     }
 
     @Test
