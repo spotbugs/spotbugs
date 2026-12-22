@@ -1129,7 +1129,10 @@ public class FindNullDeref implements Detector, UseAnnotationDatabase, NullDeref
         try {
             stack = OpcodeStackScanner.getStackAt(classContext.getJavaClass(), method, pc);
 
-            item1 = stack.getStackItem(0);
+            // The stack can be empty in code that OpcodeStack considers unreachable, e.g. after int i = 5; if (i <= 2)
+            if (stack.getStackDepth() > 0) {
+                item1 = stack.getStackItem(0);
+            }
         } catch (RuntimeException e) {
             if (SystemProperties.ASSERTIONS_ENABLED) {
                 AnalysisContext.logError("Error getting stack at specific PC", e);
@@ -1153,7 +1156,7 @@ public class FindNullDeref implements Detector, UseAnnotationDatabase, NullDeref
             }
 
         } else {
-            if (stack != null) {
+            if (stack != null && stack.getStackDepth() > 1) {
                 item2 = stack.getStackItem(1);
             }
             boolean bothNull = redundantBranch.firstValue.isDefinitelyNull() && redundantBranch.secondValue.isDefinitelyNull();
