@@ -23,7 +23,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
 - Fix repeated parsing of the same classes when an analysis uses more than 10,000 classes ([#4522](https://github.com/spotbugs/spotbugs/issues/4522))
 - Fix Eclipse plugin classpath computation for plug-in projects: replace removed/internal PDE APIs with public API, and add resolved fragments of dependencies to the auxiliary classpath. ([#4297](https://github.com/spotbugs/spotbugs/pull/4297))
-- Fix `EI_EXPOSE_REP` and `MS_EXPOSE_REP` false positives on fields set to the unmodifiable collections returned by `Stream.toList()` and `Map.ofEntries()`
+- Fix `EI_EXPOSE_REP` and `MS_EXPOSE_REP` false positives on fields set to the unmodifiable collections returned by `Stream.toList()` and `Map.ofEntries()` ([#4532](https://github.com/spotbugs/spotbugs/pull/4532))
 
 ### Removed
 - Remove premature support for jakarta.annotation.concurrent.* annotations, as no corresponding Jakarta annotation package exists. Concurrency annotations remain supported through JSR-305 and JCIP. ([#4431](https://github.com/spotbugs/spotbugs/pull/4431))
