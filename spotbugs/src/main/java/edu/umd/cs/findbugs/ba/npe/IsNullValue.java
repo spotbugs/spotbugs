@@ -513,6 +513,17 @@ public class IsNullValue implements IsNullValueAnalysisFeatures, Debug {
     }
 
     /**
+     * Like {@link #mightBeNull()}, but also true for values that are null on a complicated path (NCP2, NCP3). Use it where
+     * a possibly null value must not be missed, e.g. to prove that a warning may be suppressed. Unknown values
+     * ({@code NN_UNKNOWN}) are not considered null.
+     *
+     * @return true if this value might be null, including on a complicated path
+     */
+    public boolean mightBeNullIncludingComplicatedPaths() {
+        return mightBeNull() || isNullOnComplicatedPath23();
+    }
+
+    /**
      * Is this value definitely not null?
      */
     public boolean isDefinitelyNotNull() {
