@@ -307,6 +307,15 @@ public class PackageStats extends BugCounts implements XMLWriteable {
         xmlOutput.closeTag(ELEMENT_NAME);
     }
 
+    // Each report has already counted its own warnings.
+    void copyClassStatsTo(ProjectStats target) {
+        for (ClassStats stats : packageMembers.values()) {
+            if (stats.size > 0) {
+                target.addClass(stats.name, stats.sourceFile, stats.isInterface, stats.size);
+            }
+        }
+    }
+
     public Collection<ClassStats> getSortedClassStats() {
         SortedMap<String, ClassStats> sorted = new TreeMap<>(packageMembers);
         return sorted.values();

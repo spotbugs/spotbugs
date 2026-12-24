@@ -46,7 +46,24 @@ public class BugReportDispatcher implements ConfigurableBugReporter {
 
     @Override
     public void finish() {
-        forEach(BugReporter::finish);
+        BugCollection source = getBugCollection();
+        ProjectStats stats = getProjectStats();
+        forEach(reporter -> {
+            BugCollection target = reporter.getBugCollection();
+            if (source != null && target != null && target != source) {
+                target.setReleaseName(source.getReleaseName());
+                target.setTimestamp(source.getTimestamp());
+                target.getProjectStats().setTimestamp(source.getTimestamp());
+            }
+            if (target != null && target.getProjectStats() != stats) {
+                ProjectStats targetStats = target.getProjectStats();
+                targetStats.setReferencedClasses(stats.getReferencedClasses());
+                if (!targetStats.hasClassStats()) {
+                    stats.getPackageStats().forEach(pkg -> pkg.copyClassStatsTo(targetStats));
+                }
+            }
+            reporter.finish();
+        });
     }
 
     @Override
@@ -71,7 +88,7 @@ public class BugReportDispatcher implements ConfigurableBugReporter {
 
     @Override
     public @Nullable BugCollection getBugCollection() {
-        return reporters.get(0).getBugCollection();
+        return reporters.stream().map(BugReporter::getBugCollection).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     @Override
