@@ -20,6 +20,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Fix the bug rank of plugins without their own `bugrank.txt`, such as find-sec-bugs: with `spotbugs.jar` on the class path (e.g. command line, Maven) the ranks of the core plugin were applied to them twice. Their bugs are now ranked like core bugs of the same category, e.g. `SECURITY` 5 instead of 10, so bugs which `-maxRank` or the default rank threshold of 20 used to hide are reported ([spotbugs-maven-plugin#144](https://github.com/spotbugs/spotbugs-maven-plugin/issues/144))
 - Fix analysis errors when dataflow debugging is enabled, caused by dumping dataflow facts before they were computed ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
 - Analysis errors printed to the console now include the cause of the exception ([#1032](https://github.com/spotbugs/spotbugs/issues/1032))
+- Fix `DB_DUPLICATE_BRANCHES` false positive on `try` blocks in `else` branches ([#4496](https://github.com/spotbugs/spotbugs/pull/4496))
 - Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
 - Fix repeated parsing of the same classes when an analysis uses more than 10,000 classes ([#4522](https://github.com/spotbugs/spotbugs/issues/4522))
 - Fix Eclipse plugin classpath computation for plug-in projects: replace removed/internal PDE APIs with public API, and add resolved fragments of dependencies to the auxiliary classpath. ([#4297](https://github.com/spotbugs/spotbugs/pull/4297))
