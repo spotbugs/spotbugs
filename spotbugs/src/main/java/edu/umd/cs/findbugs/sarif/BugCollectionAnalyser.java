@@ -141,7 +141,7 @@ class BugCollectionAnalyser {
         String formattedMessage = formatter.format((Integer index, String key) -> {
             int indexOfPlaceholder = placeholders.size();
             placeholders.add(new Placeholder(index, key));
-            return String.format("{%d}", indexOfPlaceholder);
+            return "{" + indexOfPlaceholder + "}";
         });
         Rule rule = Rule.fromBugPattern(bugPattern, formattedMessage);
         rules.add(rule);
