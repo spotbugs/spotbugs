@@ -29,6 +29,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import edu.umd.cs.findbugs.BugInstance;
 
@@ -57,5 +59,13 @@ class FilterParseTest {
         IOException e = assertThrows(IOException.class, () -> parse("<or><Bug pattern=\"THROWS_METHOD_THROWS_RUNTIMEEXCEPTION\"/>"
                 + "<Bug pattern=\"THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION\"/></or>"));
         assertThat(e.getMessage(), containsString("<or>"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Message", "ShortMessage", "LongMessage" })
+    void resultOnlyElementIsRejected(String element) {
+        IOException e = assertThrows(IOException.class, () -> parse("<" + element + "><Bug pattern=\"THROWS_METHOD_THROWS_RUNTIMEEXCEPTION\"/></"
+                + element + ">"));
+        assertThat(e.getMessage(), containsString("<" + element + ">"));
     }
 }
