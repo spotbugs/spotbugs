@@ -19,6 +19,8 @@
 package de.tobject.findbugs.builder.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import de.tobject.findbugs.builder.FindBugsWorker;
+import de.tobject.findbugs.builder.WorkItem;
 import de.tobject.findbugs.test.AbstractFindBugsTest;
 import de.tobject.findbugs.test.TestScenario;
 
@@ -61,6 +64,12 @@ class FindBugsWorkerTest extends AbstractFindBugsTest {
         setBaselineBugsFile(false);
 
         assertExpectedBugsWithBaseline();
+    }
+
+    @Test
+    void testProjectWorkItemIsNotIncremental() throws JavaModelException {
+        assertTrue(new WorkItem(getProject()).isProject());
+        assertFalse(new WorkItem(getClassA().getResource()).isProject());
     }
 
     @Test
