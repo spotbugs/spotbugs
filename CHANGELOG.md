@@ -22,6 +22,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Analysis errors printed to the console now include the cause of the exception ([#1032](https://github.com/spotbugs/spotbugs/issues/1032))
 - Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
 - Fix repeated parsing of the same classes when an analysis uses more than 10,000 classes ([#4522](https://github.com/spotbugs/spotbugs/issues/4522))
+- Fix Eclipse plugin classpath computation for plug-in projects: replace removed/internal PDE APIs with public API, and add resolved fragments of dependencies to the auxiliary classpath. ([#4297](https://github.com/spotbugs/spotbugs/pull/4297))
 - Fix invalid `level`, placeholders and notification ids in SARIF reports when the default locale is e.g. Turkish or Arabic ([#4534](https://github.com/spotbugs/spotbugs/pull/4534))
 
 ### Removed
