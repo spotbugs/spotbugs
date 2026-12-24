@@ -256,6 +256,36 @@ class FindReturnRefTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void testUnmodifiableCollection() {
+        performAnalysis("exposemutable/UnmodifiableCollection.class",
+                "exposemutable/UnmodifiableCollection$CollectionEditor.class",
+                "exposemutable/UnmodifiableCollection$MixedAssignments.class");
+        assertNoMissingClasses();
+        assertBugTypeCount("EI_EXPOSE_BUF", 0);
+        assertBugTypeCount("EI_EXPOSE_BUF2", 0);
+        assertBugTypeCount("EI_EXPOSE_REP", 6);
+        assertBugTypeCount("EI_EXPOSE_REP2", 0);
+        assertBugTypeCount("EI_EXPOSE_STATIC_BUF2", 0);
+        assertBugTypeCount("EI_EXPOSE_STATIC_REP2", 0);
+        assertBugTypeCount("MS_EXPOSE_BUF", 0);
+        assertBugTypeCount("MS_EXPOSE_REP", 1);
+
+        String outer = "exposemutable.UnmodifiableCollection";
+        assertNoBugInMethod("EI_EXPOSE_REP", outer, "getNames");
+        assertBugInMethod("EI_EXPOSE_REP", outer, "getConditional");
+        assertBugInMethod("EI_EXPOSE_REP", outer, "getReversed");
+        assertBugInMethod("EI_EXPOSE_REP", outer, "getLoaded");
+        assertBugInMethod("EI_EXPOSE_REP", outer, "getBySize");
+        assertBugInMethod("EI_EXPOSE_REP", outer, "getEditable");
+        assertNoBugInMethod("MS_EXPOSE_REP", outer, "getTags");
+        assertBugInMethod("MS_EXPOSE_REP", outer, "getMutableTags");
+
+        String mixed = outer + "$MixedAssignments";
+        assertBugInMethod("EI_EXPOSE_REP", mixed, "getNames");
+        assertNoBugInMethod("EI_EXPOSE_REP", mixed, "getWrapped");
+    }
+
+    @Test
     void testUnmodifiableClass() {
         performAnalysis("../java17/exposemutable/UnmodifiableClass.class");
 

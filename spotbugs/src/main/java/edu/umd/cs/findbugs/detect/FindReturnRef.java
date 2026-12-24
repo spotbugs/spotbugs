@@ -49,6 +49,7 @@ import org.apache.bcel.generic.ConstantPoolGen;
 import org.apache.bcel.generic.FieldInstruction;
 import org.apache.bcel.generic.Instruction;
 import org.apache.bcel.generic.InstructionHandle;
+import org.apache.bcel.generic.INVOKESTATIC;
 import org.apache.bcel.generic.PUTFIELD;
 import org.apache.bcel.generic.PUTSTATIC;
 
@@ -86,6 +87,7 @@ public class FindReturnRef extends OpcodeStackDetector {
     private final Map<OpcodeStack.Item, XField> arrayFieldClones = new HashMap<>();
     private final Map<OpcodeStack.Item, OpcodeStack.Item> arrayParamClones = new HashMap<>();
     private final Map<XField, List<OpcodeStack.Item>> fieldValues = new HashMap<>();
+    private final Map<XField, Boolean> alwaysUnmodifiable = new HashMap<>();
 
     private final BugAccumulator bugAccumulator;
 
@@ -112,6 +114,7 @@ public class FindReturnRef extends OpcodeStackDetector {
 
     @Override
     public void visit(JavaClass obj) {
+        alwaysUnmodifiable.clear();
         for (Method m : obj.getMethods()) {
             collectData(obj, m);
         }
@@ -130,6 +133,14 @@ public class FindReturnRef extends OpcodeStackDetector {
                     OpcodeStack currentStack = OpcodeStackScanner.getStackAt(javaClass, m, pc);
                     XField field = XFactory.createXField((FieldInstruction) ins, cpg);
                     fieldValues.computeIfAbsent(field, k -> new ArrayList<>());
+
+                    // Merging stack values can lose type information, so track direct calls to
+                    // Collections.unmodifiableCollection separately across all assignments.
+                    if (field.isFinal() && "Ljava/util/Collection;".equals(field.getSignature())) {
+                        boolean wrapped = !currentStack.isTop() && !currentStack.hasIncomingBranches(pc)
+                                && isUnmodifiableCollectionCall(ih.getPrev(), cpg);
+                        alwaysUnmodifiable.merge(field, wrapped, Boolean::logicalAnd);
+                    }
 
                     if (!currentStack.isTop()) {
                         // We might be at an instruction eliminated by OpcodeStackScanner, for instance because it is after if(1 != 1)
@@ -156,6 +167,14 @@ public class FindReturnRef extends OpcodeStackDetector {
         } catch (CFGBuilderException e) {
             AnalysisContext.logError(String.format("Error happened while analyzing %s", javaClass.getClassName()), e);
         }
+    }
+
+    private static boolean isUnmodifiableCollectionCall(InstructionHandle previous, ConstantPoolGen cpg) {
+        if (previous == null || !(previous.getInstruction() instanceof INVOKESTATIC)) {
+            return false;
+        }
+        INVOKESTATIC call = (INVOKESTATIC) previous.getInstruction();
+        return "unmodifiableCollection".equals(call.getMethodName(cpg)) && "java.util.Collections".equals(call.getClassName(cpg));
     }
 
     @Override
@@ -257,6 +276,7 @@ public class FindReturnRef extends OpcodeStackDetector {
                     || field.isPublic()
                     || AnalysisContext.currentXFactory().isEmptyArrayField(field)
                     || field.getName().contains("EMPTY")
+                    || alwaysUnmodifiable.getOrDefault(field, false)
                     || !MutableClasses.mutableSignature(TypeFrameModelingVisitor.getType(field).getSignature())) {
                 return;
             }
