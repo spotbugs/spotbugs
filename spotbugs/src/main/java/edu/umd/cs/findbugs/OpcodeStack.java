@@ -168,6 +168,7 @@ public class OpcodeStack {
 
         IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_MAP, "of"), "Ljava/util/ImmutableCollections$AbstractImmutableMap;");
         IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_MAP, "copyOf"), "Ljava/util/ImmutableCollections$AbstractImmutableMap;");
+        IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_MAP, "ofEntries"), "Ljava/util/ImmutableCollections$AbstractImmutableMap;");
 
         IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_SET, "of"), "Ljava/util/ImmutableCollections$AbstractImmutableSet;");
         IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_SET, "copyOf"), "Ljava/util/ImmutableCollections$AbstractImmutableSet;");
@@ -2744,6 +2745,10 @@ public class OpcodeStack {
                 i.setSpecialKind(Item.NON_NEGATIVE);
             }
             push(i);
+        } else if (seen == Const.INVOKEINTERFACE && "java/util/stream/Stream".equals(clsName) && "toList".equals(method)
+                && "()Ljava/util/List;".equals(signature)) {
+            // unlike the result of Collectors.toList(), this list is specified to be unmodifiable
+            push(new Item(pop(), "Ljava/util/ImmutableCollections$AbstractImmutableList;"));
         } else if ("java/lang/String".equals(clsName) && numberArguments == 0 && topItem != null &&
                 topItem.getConstant() instanceof String) {
             String input = (String) topItem.getConstant();

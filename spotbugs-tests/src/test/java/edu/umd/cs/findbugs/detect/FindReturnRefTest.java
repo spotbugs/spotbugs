@@ -329,6 +329,19 @@ class FindReturnRefTest extends AbstractIntegrationTest {
         assertNoExposeBug();
     }
 
+    @Test
+    void testUnmodifiableFactories() {
+        performAnalysis("../java17/exposemutable/UnmodifiableFactories.class");
+
+        assertBugInMethodAtField("EI_EXPOSE_REP", "UnmodifiableFactories", "getCollectedList", "collectedList");
+        assertBugInMethodAtField("EI_EXPOSE_REP", "UnmodifiableFactories", "getCopiedList", "copiedList");
+        assertBugInMethodAtField("EI_EXPOSE_REP", "UnmodifiableFactories", "getStreamListOrArrayList", "streamListOrArrayList");
+
+        assertBugTypeCount("EI_EXPOSE_REP", 3);
+        assertBugTypeCount("EI_EXPOSE_REP2", 0);
+        assertBugTypeCount("MS_EXPOSE_REP", 0);
+    }
+
     private void assertNoExposeBug() {
         assertBugTypeCount("EI_EXPOSE_BUF", 0);
         assertBugTypeCount("EI_EXPOSE_BUF2", 0);
