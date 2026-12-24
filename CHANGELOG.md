@@ -21,6 +21,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Fix analysis errors when dataflow debugging is enabled, caused by dumping dataflow facts before they were computed ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
 - Analysis errors printed to the console now include the cause of the exception ([#1032](https://github.com/spotbugs/spotbugs/issues/1032))
 - Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
+- Fix `EI_EXPOSE_REP` false positives on a field set to one of two different unmodifiable collections, such as `list == null ? Collections.emptyList() : List.copyOf(list)`, in a class or in the compact constructor of a record ([#3023](https://github.com/spotbugs/spotbugs/issues/3023))
 - Fix repeated parsing of the same classes when an analysis uses more than 10,000 classes ([#4522](https://github.com/spotbugs/spotbugs/issues/4522))
 - Fix Eclipse plugin classpath computation for plug-in projects: replace removed/internal PDE APIs with public API, and add resolved fragments of dependencies to the auxiliary classpath. ([#4297](https://github.com/spotbugs/spotbugs/pull/4297))
 
