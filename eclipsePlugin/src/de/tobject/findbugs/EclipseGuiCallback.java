@@ -53,6 +53,7 @@ public class EclipseGuiCallback implements IGuiCallback {
     @Override
     public String showQuestionDialog(String message, String title, final String defaultValue) {
         final AtomicReference<Text> textBoxRef = new AtomicReference<>();
+        final AtomicReference<String> result = new AtomicReference<>();
         MessageDialog dlg = new MessageDialog(FindbugsPlugin.getShell(), getDialogTitle(title), null, message, MessageDialog.QUESTION,
                 new String[] { "OK", "Cancel" }, 1) {
             @Override
@@ -63,10 +64,16 @@ public class EclipseGuiCallback implements IGuiCallback {
                 return text;
             }
 
+            @Override
+            protected void okPressed() {
+                result.set(textBoxRef.get().getText());
+                super.okPressed();
+            }
+
         };
 
         dlg.open();
-        return textBoxRef.get().getText();
+        return result.get();
     }
 
     @Override

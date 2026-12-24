@@ -226,14 +226,12 @@ public class FindBugsWorker {
 
         // Merge new results into existing results
         // if the argument is project, then it's not incremental
-        boolean incremental = !(resources.get(0) instanceof IProject);
+        boolean incremental = !resources.get(0).isProject();
         updateBugCollection(findBugsProject, bugReporter, incremental);
         st.newPoint("done");
         st = null;
         monitor.done();
     }
-
-
 
     private void configureSourceDirectories(Project findBugsProject, Map<IPath, IPath> outLocations) {
         Set<IPath> srcDirs = outLocations.keySet();
