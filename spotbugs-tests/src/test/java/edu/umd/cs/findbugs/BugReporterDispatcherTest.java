@@ -57,6 +57,39 @@ class BugReporterDispatcherTest {
     }
 
     @Test
+    void finishCopiesClassStatsWithoutChangingWarningCounts() {
+        try (Project project = new Project()) {
+            BugCollectionBugReporter first = new BugCollectionBugReporter(project);
+            BugCollectionBugReporter second = new BugCollectionBugReporter(project);
+            BugReportDispatcher dispatcher = new BugReportDispatcher(Arrays.asList(first, second));
+            dispatcher.getProjectStats().addClass("example.Sample", "Sample.java", false, 10);
+
+            // Give the second report an extra warning so copying counts from the first would be visible.
+            BugInstance warning = new BugInstance("NP_ALWAYS_NULL", Priorities.HIGH_PRIORITY).addClass("example.Sample", "Sample.java");
+            first.getBugCollection().add(warning);
+            second.getBugCollection().add(warning);
+            second.getBugCollection().add(new BugInstance("DLS_DEAD_LOCAL_STORE", Priorities.NORMAL_PRIORITY)
+                    .addClass("example.Sample", "Sample.java"));
+
+            dispatcher.finish();
+
+            assertReportStats(first.getProjectStats(), 1);
+            assertReportStats(second.getProjectStats(), 2);
+        }
+    }
+
+    private static void assertReportStats(ProjectStats stats, int expectedWarnings) {
+        PackageStats pkg = stats.getPackageStats().iterator().next();
+        PackageStats.ClassStats cls = pkg.getClassStatsOrNull("example.Sample");
+        assertThat(stats.getNumClasses(), is(1));
+        assertThat(stats.getTotalBugs(), is(expectedWarnings));
+        assertThat(pkg.getTotalBugs(), is(expectedWarnings));
+        Assertions.assertNotNull(cls);
+        assertThat(cls.getTotalBugs(), is(expectedWarnings));
+        assertThat(cls.size(), is(10));
+    }
+
+    @Test
     void exceptionsAreSuppressed() {
         BugReportDispatcher dispatcher = new BugReportDispatcher(Arrays.asList(new BrokenBugReporter(), new BrokenBugReporter()));
         try {
