@@ -440,4 +440,8 @@ public class ValueNumberAnalysis extends FrameDataflowAnalysis<ValueNumber, Valu
     public @Nullable @DottedClassName String getClassName(ValueNumber v) {
         return factory.getClassName(v);
     }
+
+    public @Nullable Integer getIntegerConstant(ValueNumber v) {
+        return visitor.getIntegerConstant(v);
+    }
 }

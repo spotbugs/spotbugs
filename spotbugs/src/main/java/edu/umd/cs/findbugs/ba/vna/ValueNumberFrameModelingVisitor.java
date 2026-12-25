@@ -28,8 +28,11 @@ import org.apache.bcel.generic.ACONST_NULL;
 import org.apache.bcel.generic.ArrayInstruction;
 import org.apache.bcel.generic.CHECKCAST;
 import org.apache.bcel.generic.ConstantPoolGen;
+import org.apache.bcel.generic.BIPUSH;
 import org.apache.bcel.generic.ConstantPushInstruction;
 import org.apache.bcel.generic.GETFIELD;
+import org.apache.bcel.generic.ICONST;
+import org.apache.bcel.generic.SIPUSH;
 import org.apache.bcel.generic.GETSTATIC;
 import org.apache.bcel.generic.IINC;
 import org.apache.bcel.generic.INVOKEDYNAMIC;
@@ -61,6 +64,8 @@ import edu.umd.cs.findbugs.classfile.Global;
 import edu.umd.cs.findbugs.detect.FindNoSideEffectMethods.MethodSideEffectStatus;
 import edu.umd.cs.findbugs.detect.FindNoSideEffectMethods.NoSideEffectMethodsDatabase;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Visitor which models the effects of bytecode instructions on value numbers of
  * values in the operand stack frames.
@@ -90,6 +95,8 @@ public class ValueNumberFrameModelingVisitor extends AbstractFrameModelingVisito
     private final HashMap<Object, ValueNumber> constantValueMap;
 
     private final HashMap<ValueNumber, String> stringConstantMap;
+
+    private final HashMap<ValueNumber, Integer> integerConstantMap;
 
     private InstructionHandle handle;
 
@@ -125,6 +132,11 @@ public class ValueNumberFrameModelingVisitor extends AbstractFrameModelingVisito
         this.loadedFieldSet = loadedFieldSet;
         this.constantValueMap = new HashMap<>();
         this.stringConstantMap = new HashMap<>();
+        this.integerConstantMap = new HashMap<>();
+    }
+
+    public @Nullable Integer getIntegerConstant(ValueNumber valueNumber) {
+        return integerConstantMap.get(valueNumber);
     }
 
     @Override
@@ -546,10 +558,38 @@ public class ValueNumberFrameModelingVisitor extends AbstractFrameModelingVisito
 
                 if (constantValue instanceof String) {
                     stringConstantMap.put(value, (String) constantValue);
+                } else if (constantValue instanceof Integer) {
+                    integerConstantMap.put(value, (Integer) constantValue);
                 }
             }
         }
         getFrame().pushValue(value);
+    }
+
+    @Override
+    public void visitICONST(ICONST obj) {
+        handleNormalInstruction(obj);
+        registerIntegerConstant(obj.getValue().intValue());
+    }
+
+    @Override
+    public void visitBIPUSH(BIPUSH obj) {
+        handleNormalInstruction(obj);
+        registerIntegerConstant(obj.getValue().intValue());
+    }
+
+    @Override
+    public void visitSIPUSH(SIPUSH obj) {
+        handleNormalInstruction(obj);
+        registerIntegerConstant(obj.getValue().intValue());
+    }
+
+    private void registerIntegerConstant(int value) {
+        try {
+            integerConstantMap.put(getFrame().getTopValue(), value);
+        } catch (DataflowAnalysisException e) {
+            throw new InvalidBytecodeException("stack underflow", methodGen, handle, e);
+        }
     }
 
     @Override
