@@ -75,4 +75,8 @@ public class ValueNumberDataflow extends AbstractDataflow<ValueNumberFrame, Valu
         return getAnalysis().getClassName(v);
 
     }
+
+    public @Nullable Integer getIntegerConstant(ValueNumber v) {
+        return getAnalysis().getIntegerConstant(v);
+    }
 }
