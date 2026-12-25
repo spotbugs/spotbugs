@@ -51,7 +51,7 @@ class Notification {
 
     static Notification fromError(AbstractBugReporter.@NonNull Error error, @NonNull SourceFinder sourceFinder,
             @NonNull Map<URI, String> baseToId) {
-        String id = String.format("spotbugs-error-%d", error.getSequence());
+        String id = "spotbugs-error-" + error.getSequence();
         Throwable cause = error.getCause();
         if (cause == null) {
             return new Notification(id, error.getMessage(), Level.ERROR, null);

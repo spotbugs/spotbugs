@@ -26,6 +26,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -526,5 +528,41 @@ class SarifBugReporterTest {
 
     Optional<String> takeFirstKey(JsonObject object) {
         return object.keySet().stream().findFirst();
+    }
+
+    /**
+     * The report is read by other tools, so its values must not depend on the language of the machine: in Turkish the
+     * lower case of {@code I} is not {@code i}, and in Arabic numbers may be formatted with other digits.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "tr-TR", "ar-EG" })
+    void testValuesDoNotDependOnDefaultLocale(String languageTag) {
+        BugPattern bugPattern = new BugPattern("BUG_TYPE", "abbrev", "MT_CORRECTNESS", false, "describing about this bug type...",
+                "describing about this bug type with value {0}...", "detailText", null, 0);
+        DetectorFactoryCollection.instance().registerBugPattern(bugPattern);
+
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag(languageTag));
+            BugInstance bug = new BugInstance(bugPattern.getType(), Priorities.NORMAL_PRIORITY).addInt(10).addClass("the/target/Class");
+            assertThat(Level.fromBugRank(bug.getBugRank()), is(Level.WARNING));
+            reporter.reportBug(bug);
+            reporter.logError("Unexpected Error");
+            reporter.finish();
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
+
+        JsonObject run = new Gson().fromJson(writer.toString(), JsonObject.class).getAsJsonArray("runs").get(0).getAsJsonObject();
+        JsonObject rule = run.getAsJsonObject("tool").getAsJsonObject("driver").getAsJsonArray("rules").get(0).getAsJsonObject();
+        assertThat(rule.getAsJsonObject("messageStrings").getAsJsonObject("default").get("text").getAsString(),
+                is("describing about this bug type with value {0}..."));
+
+        JsonObject result = run.getAsJsonArray("results").get(0).getAsJsonObject();
+        assertThat(result.get("level").getAsString(), is("warning"));
+
+        JsonObject notification = run.getAsJsonArray("invocations").get(0).getAsJsonObject()
+                .getAsJsonArray("toolExecutionNotifications").get(0).getAsJsonObject();
+        assertThat(notification.getAsJsonObject("descriptor").get("id").getAsString(), is("spotbugs-error-0"));
     }
 }
