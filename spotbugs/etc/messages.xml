@@ -5866,6 +5866,11 @@ for null.  This may lead to a <code>NullPointerException</code> when the code is
       This method may return a null value, but the method (or a superclass method
       which it overrides) is declared to return @Nonnull.
       </p>
+      <p>
+      SpotBugs may miss a null return when the nullness information is on a type argument.
+      For example, if <code>values</code> has type <code>List&lt;@Nullable String&gt;</code>,
+      SpotBugs may not infer that <code>values.get(0)</code> can return null.
+      </p>
       ]]>
    </Details>
   </BugPattern>

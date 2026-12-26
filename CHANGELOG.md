@@ -8,6 +8,9 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 ### Added
 - Add support for JSpecify type-use nullness annotations on fields. ([#4429](https://github.com/spotbugs/spotbugs/pull/4429))
 
+### Changed
+- Clarify when `NP_NONNULL_RETURN_VIOLATION` may miss a nullable list element ([#1657](https://github.com/spotbugs/spotbugs/issues/1657))
+
 ### Fixed
 - Fix `IL_INFINITE_LOOP` false positives for loops with floating-point comparisons ([#4435](https://github.com/spotbugs/spotbugs/pull/4435))
 - Dataflow no longer enables debug output automatically when an analysis exceeds the iteration threshold; detailed output now appears only when `dataflow.debug` is enabled explicitly ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
