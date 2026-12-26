@@ -76,6 +76,15 @@ signing {
   if (signingKey != null && signingPassword != null && !signingKey.isEmpty() && !signingPassword.isEmpty()) {
     useInMemoryPgpKeys(signingKey, signingPassword)
     sign publishing.publications.maven
+
+    // The distribution archives are not published to Maven Central, only attached to the GitHub release.
+    // Signing the publication does not cover them, so sign them on their own.
+    plugins.withId('distribution') {
+      List<Sign> signArchives = sign(tasks.getByName('distTar'), tasks.getByName('distZip'))
+      tasks.named('assembleDist') {
+        dependsOn signArchives
+      }
+    }
   } else {
     logger.warn('The signing key and password are null. This can be ignored if this is a pull request.')
   }
