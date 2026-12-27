@@ -37,6 +37,7 @@ import edu.umd.cs.findbugs.asm.FBClassReader;
 import edu.umd.cs.findbugs.ba.AnalysisContext;
 import edu.umd.cs.findbugs.ba.ClassContext;
 import edu.umd.cs.findbugs.ba.Debug;
+import edu.umd.cs.findbugs.ba.XClass;
 import edu.umd.cs.findbugs.classfile.CheckedAnalysisException;
 import edu.umd.cs.findbugs.classfile.ClassDescriptor;
 import edu.umd.cs.findbugs.classfile.IAnalysisCache;
@@ -74,7 +75,7 @@ public class AnalysisCache implements IAnalysisCache {
     /**
      * Maximum number of results to cache. Plugins such as FindSecBugs are using the cache and using an unbounded map can lead to OOM errors on large projects
      */
-    private static final int DEFAULT_RESULTS_TO_CACHE = 10000;
+    static final int DEFAULT_RESULTS_TO_CACHE = 10000;
 
     //    private static final boolean ASSERTIONS_ENABLED = SystemProperties.ASSERTIONS_ENABLED;
 
@@ -435,7 +436,10 @@ public class AnalysisCache implements IAnalysisCache {
         // Create a MapCache that allows the analysis engine to
         // decide that analysis results should be retained indefinitely.
         IAnalysisEngine<DescriptorType, ?> engine = engineMap.get(analysisClass);
-        if (analysisClass.equals(JavaClass.class)) {
+        if (analysisClass.equals(XClass.class)) {
+            // XClass objects are interned and must not be evicted
+            descriptorMap = new HashMap<>();
+        } else if (analysisClass.equals(JavaClass.class)) {
             descriptorMap = new MapCache<>(MAX_JAVACLASS_RESULTS_TO_CACHE);
         } else if (analysisClass.equals(FBClassReader.class)) {
             descriptorMap = new MapCache<>(MAX_FBCLASSREADER_RESULTS_TO_CACHE);

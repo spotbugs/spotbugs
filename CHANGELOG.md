@@ -9,6 +9,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Add support for JSpecify type-use nullness annotations on fields. ([#4429](https://github.com/spotbugs/spotbugs/pull/4429))
 
 ### Fixed
+- Fix `DMI_RANDOM_USED_ONLY_ONCE` false positive when a `Random` is stored in a field and then used ([#2128](https://github.com/spotbugs/spotbugs/issues/2128))
 - Fix `IL_INFINITE_LOOP` false positives for loops with floating-point comparisons ([#4435](https://github.com/spotbugs/spotbugs/pull/4435))
 - Dataflow no longer enables debug output automatically when an analysis exceeds the iteration threshold; detailed output now appears only when `dataflow.debug` is enabled explicitly ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
 - Fix `Iterative jump info didn't converge` analysis errors in loops that null-check a local variable and assign `null` to it ([#4419](https://github.com/spotbugs/spotbugs/issues/4419))
@@ -21,7 +22,9 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Fix analysis errors when dataflow debugging is enabled, caused by dumping dataflow facts before they were computed ([#3785](https://github.com/spotbugs/spotbugs/issues/3785))
 - Analysis errors printed to the console now include the cause of the exception ([#1032](https://github.com/spotbugs/spotbugs/issues/1032))
 - Fix Gradle build failure `:spotlessGroovyGradle` uses output of `:spotbugs:copyLibsForEclipse` ([#4497](https://github.com/spotbugs/spotbugs/issues/4497))
-- Fix `DMI_RANDOM_USED_ONLY_ONCE` false positive when a `Random` is stored in a field and then used ([#2128](https://github.com/spotbugs/spotbugs/issues/2128))
+- Fix repeated parsing of the same classes when an analysis uses more than 10,000 classes ([#4522](https://github.com/spotbugs/spotbugs/issues/4522))
+- Fix Eclipse plugin classpath computation for plug-in projects: replace removed/internal PDE APIs with public API, and add resolved fragments of dependencies to the auxiliary classpath. ([#4297](https://github.com/spotbugs/spotbugs/pull/4297))
+- Sign the `.tgz` and `.zip` archives on the GitHub release page again and list their checksums there. Release 4.10.5 has neither, because the archives left the Maven publication in [#4265](https://github.com/spotbugs/spotbugs/pull/4265)
 
 ### Removed
 - Remove premature support for jakarta.annotation.concurrent.* annotations, as no corresponding Jakarta annotation package exists. Concurrency annotations remain supported through JSR-305 and JCIP. ([#4431](https://github.com/spotbugs/spotbugs/pull/4431))
