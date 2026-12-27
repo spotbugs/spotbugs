@@ -469,7 +469,7 @@ public class SAXBugCollectionHandler extends DefaultHandler {
             addMatcher(new RankMatcher(getRequiredAttribute(attributes, "value", qName)));
         } else if ("Package".equals(qName)) {
             String pName = getRequiredAttribute(attributes, "name", qName);
-            pName = pName.startsWith("~") ? pName : "~" + pName.replace(".", "\\.");
+            pName = pName.startsWith("~") ? "~(?:" + pName.substring(1) + ")" : "~" + pName.replace(".", "\\.");
             addMatcher(new ClassMatcher(pName + "\\.[^.]+"));
         } else if ("Method".equals(qName)) {
             String name = getOptionalAttribute(attributes, "name");
