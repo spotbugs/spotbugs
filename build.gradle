@@ -208,6 +208,12 @@ createChecksums.configure { Checksum checksumTask ->
       file != null && file.exists()
     }
   }
+  // Not published to Maven Central, only attached to the GitHub release
+  checksumTask.files.from provider {
+    ['distTar', 'distZip'].collect { String taskName ->
+      project(':spotbugs').tasks.named(taskName, AbstractArchiveTask).get().archiveFile
+    }
+  }
   if (publishTask != null) {
     checksumTask.dependsOn publishTask
   }
