@@ -1074,6 +1074,14 @@ public class UnreadFields extends OpcodeStackDetector {
         nullOnlyFields.removeAll(assumeReflective);
         notInitializedInConstructors.removeAll(assumeReflective);
 
+        // -onlyAnalyze can skip a superclass even though the first pass recorded the
+        // constructor or factory that produced the value of an inherited final field.
+        nullOnlyFields.removeIf(field -> field.isFinal() && !data.classesScanned.contains(field.getClassName())
+                && data.assumedNonNull.containsKey(field)
+                && currentAnalysisContext.getFieldSummary().getSummary(field).getReturnValueOf() != null
+                && data.assumedNonNull.get(field).stream()
+                        .allMatch(p -> Subtypes2.instanceOf(p.method.getClassDescriptor(), field.getClassName())));
+
         Bag<String> notInitializedUses = new Bag<>();
         for (XField f : notInitializedInConstructors) {
             String className = f.getClassName();
