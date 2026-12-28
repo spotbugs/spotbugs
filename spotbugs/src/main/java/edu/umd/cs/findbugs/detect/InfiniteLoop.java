@@ -175,6 +175,21 @@ public class InfiniteLoop extends OpcodeStackDetector {
     private OpcodeStack.Item pendingComparisonItem1;
     private boolean pendingComparison;
 
+    /**
+     * Whether the previous instruction was a forward two-operand integer comparison whose operands were
+     * both constants.
+     *
+     * <p>
+     * {@code OpcodeStack} proves such a comparison always takes or never takes the jump and marks the
+     * impossible direction unreachable ({@code TOP}), so the base class stops visiting it. When the
+     * values are reversed ({@code 0 == x}), the forward jump is the one taken and the backward
+     * {@code goto} ending the loop body is in the dead fall-through. That single dead backward branch is
+     * still visited so the loop is reported, while other unreachable instructions - such as a dead
+     * {@code return} or the body of a loop whose null check always jumps out - stay skipped.
+     * </p>
+     */
+    private boolean afterConstantComparison;
+
     void addForwardJump(int from, int to) {
         if (from >= to) {
             return;
@@ -212,6 +227,7 @@ public class InfiniteLoop extends OpcodeStackDetector {
         pendingComparisonItem0 = null;
         pendingComparisonItem1 = null;
         pendingComparison = false;
+        afterConstantComparison = false;
         super.visit(obj);
         backwardBranchLoop: for (BackwardsBranch bb : backwardBranches) {
             LinkedList<ForwardConditionalBranch> myForwardBranches = new LinkedList<>();
@@ -297,6 +313,54 @@ public class InfiniteLoop extends OpcodeStackDetector {
         addForwardJump(getPC(), target);
     }
 
+    /**
+     * Visit the dead backward {@code goto} left by a constant comparison, and keep the base class
+     * reachability filter for everything else.
+     *
+     * <p>
+     * Bailing out on a {@code TOP} stack drops the unconditional backward branch of a loop whose
+     * condition compares two constants with the operands reversed: javac compiles {@code 0 == x} into
+     * {@code iconst_0}, the read of {@code x}, a forward {@code if_icmpne} and finally a backward
+     * {@code goto}. The opcode stack can prove the forward comparison exits the loop and marks the
+     * {@code goto} unreachable, losing the whole loop, so the same loop is reported or not depending only
+     * on how the comparison was spelled. Only that backward {@code goto} right after the comparison is
+     * visited while {@code TOP}; other unreachable instructions keep being skipped.
+     * </p>
+     */
+    @Override
+    public boolean beforeOpcode(int seen) {
+        boolean reachable = super.beforeOpcode(seen);
+        boolean deadLoopBackEdge = afterConstantComparison && !reachable && seen == Const.GOTO && getBranchOffset() < 0;
+        afterConstantComparison = false;
+        return reachable || deadLoopBackEdge;
+    }
+
+    /**
+     * @return the operand at {@code stackOffset} of the current stack, or {@code null} when the stack
+     *         state is unknown or holds fewer operands than that
+     */
+    private Item stackItem(int stackOffset) {
+        if (stack.isTop() || stack.getStackDepth() <= stackOffset) {
+            return null;
+        }
+        return stack.getStackItem(stackOffset);
+    }
+
+    /**
+     * @return the comparison operand pair of the current opcode, or {@code null} when either operand is
+     *         not available
+     */
+    private Item[] comparisonOperands(int operands) {
+        Item[] items = new Item[operands];
+        for (int i = 0; i < operands; i++) {
+            items[i] = stackItem(i);
+            if (items[i] == null) {
+                return null;
+            }
+        }
+        return items;
+    }
+
     static final boolean DEBUG = false;
 
     @Override
@@ -311,11 +375,16 @@ public class InfiniteLoop extends OpcodeStackDetector {
         case Const.FCMPG:
         case Const.FCMPL:
         case Const.DCMPG:
-        case Const.DCMPL:
-            pendingComparisonItem0 = stack.getStackItem(0);
-            pendingComparisonItem1 = stack.getStackItem(1);
+        case Const.DCMPL: {
+            Item[] cmp = comparisonOperands(2);
+            if (cmp == null) {
+                break;
+            }
+            pendingComparisonItem0 = cmp[0];
+            pendingComparisonItem1 = cmp[1];
             pendingComparison = true;
             break;
+        }
 
         case Const.GOTO:
             if (getBranchOffset() < 0) {
@@ -351,7 +420,10 @@ public class InfiniteLoop extends OpcodeStackDetector {
 
         case Const.LOOKUPSWITCH:
         case Const.TABLESWITCH: {
-            OpcodeStack.Item item0 = stack.getStackItem(0);
+            OpcodeStack.Item item0 = stackItem(0);
+            if (item0 == null) {
+                break;
+            }
             if (getDefaultSwitchOffset() > 0) {
                 forwardConditionalBranches.add(new ForwardConditionalBranch(item0, item0, getPC(), getPC()
                         + getDefaultSwitchOffset()));
@@ -373,7 +445,10 @@ public class InfiniteLoop extends OpcodeStackDetector {
         case Const.IFNULL: {
             addBackwardsReach();
 
-            OpcodeStack.Item item0 = stack.getStackItem(0);
+            OpcodeStack.Item item0 = stackItem(0);
+            if (item0 == null) {
+                break;
+            }
             OpcodeStack.Item item1 = item0;
 
             if (pendingComparison) {
@@ -417,11 +492,15 @@ public class InfiniteLoop extends OpcodeStackDetector {
         case Const.IF_ICMPLT:
         case Const.IF_ICMPGE: {
             addBackwardsReach();
-            OpcodeStack.Item item0 = stack.getStackItem(0);
-            OpcodeStack.Item item1 = stack.getStackItem(1);
+            OpcodeStack.Item item0 = stackItem(0);
+            OpcodeStack.Item item1 = stackItem(1);
+            if (item0 == null || item1 == null) {
+                break;
+            }
             int target = getBranchTarget();
             if (getBranchOffset() > 0) {
                 forwardConditionalBranches.add(new ForwardConditionalBranch(item0, item1, getPC(), target));
+                afterConstantComparison = item0.getConstant() instanceof Integer && item1.getConstant() instanceof Integer;
                 break;
             }
             if (getFurthestJump(target) > getPC()) {
