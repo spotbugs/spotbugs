@@ -1190,9 +1190,10 @@ public class PluginLoader implements AutoCloseable {
 
         if (jarName != null && !findbugsXML_URL.toString().contains(jarName)
                 && !(corePlugin && findbugsXML_URL.toString().endsWith("etc/findbugs.xml"))) {
-            String classloaderName = classLoader.getClass().getName();
-            if (classLoader instanceof URLClassLoader) {
-                classloaderName += Arrays.asList(((URLClassLoader) classLoader).getURLs());
+            // classLoader may not be set yet, see the constructor
+            String classloaderName = classLoaderForResources.getClass().getName();
+            if (classLoaderForResources instanceof URLClassLoader) {
+                classloaderName += Arrays.asList(((URLClassLoader) classLoaderForResources).getURLs());
             }
             throw new PluginDoesntContainMetadataException((corePlugin ? "Core plugin" : "Plugin ") + jarName
                     + " doesn't contain findbugs.xml; got " + findbugsXML_URL + " from " + classloaderName);
