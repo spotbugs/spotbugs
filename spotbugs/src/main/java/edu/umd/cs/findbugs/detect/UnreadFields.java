@@ -63,6 +63,8 @@ import edu.umd.cs.findbugs.SourceLineAnnotation;
 import edu.umd.cs.findbugs.SystemProperties;
 import edu.umd.cs.findbugs.ba.AccessibleEntity;
 import edu.umd.cs.findbugs.ba.AnalysisContext;
+import edu.umd.cs.findbugs.ba.DataflowAnalysisException;
+import edu.umd.cs.findbugs.ba.Location;
 import edu.umd.cs.findbugs.ba.XClass;
 import edu.umd.cs.findbugs.ba.XFactory;
 import edu.umd.cs.findbugs.ba.XField;
@@ -89,6 +91,7 @@ import edu.umd.cs.findbugs.detect.ReflectiveAccessTracker.AccessType;
 import edu.umd.cs.findbugs.detect.ReflectiveInvocation.Kind;
 import edu.umd.cs.findbugs.internalAnnotations.DottedClassName;
 import edu.umd.cs.findbugs.util.MultiMap;
+import edu.umd.cs.findbugs.util.NestedAccessUtil;
 import edu.umd.cs.findbugs.util.Bag;
 import edu.umd.cs.findbugs.util.ClassName;
 import edu.umd.cs.findbugs.util.Util;
@@ -123,6 +126,15 @@ public class UnreadFields extends OpcodeStackDetector {
             DescriptorFactory.createClassDescriptor("org/junit/jupiter/api/extension/RegisterExtension"));
 
     boolean hasNativeMethods;
+
+    /** Lazily computed per class, see {@link #isWrittenBeforeLambdaCreation(XField, Item)}. */
+    private @Nullable FieldsWrittenBeforeLambda fieldsWrittenBeforeLambda;
+
+    /** Set when {@link #fieldsWrittenBeforeLambda} could not be computed for the current class; not retried. */
+    private boolean fieldsWrittenBeforeLambdaFailed;
+
+    /** Locations of the current method indexed by pc, built on demand by {@link #getTopValueAtPC}; reset per method. */
+    private @Nullable Map<Integer, List<Location>> locationsByPC;
 
     boolean isSerializable;
 
@@ -160,6 +172,8 @@ public class UnreadFields extends OpcodeStackDetector {
     @Override
     public void visit(JavaClass obj) {
         data.calledFromConstructors.clear();
+        fieldsWrittenBeforeLambda = null;
+        fieldsWrittenBeforeLambdaFailed = false;
         hasNativeMethods = false;
         sawSelfCallInConstructor = false;
         publicOrProtectedConstructor = false;
@@ -173,6 +187,7 @@ public class UnreadFields extends OpcodeStackDetector {
             }
         }
         data.classesScanned.add(getDottedClassName());
+        recordNestMates(obj);
         boolean superClassIsObject = Values.DOTTED_JAVA_LANG_OBJECT.equals(obj.getSuperclassName());
         if (getSuperclassName().indexOf('$') >= 0 || getSuperclassName().indexOf('+') >= 0
                 || withinAnonymousClass.matcher(getDottedClassName()).find()) {
@@ -215,6 +230,22 @@ public class UnreadFields extends OpcodeStackDetector {
         super.visit(obj);
     }
 
+    /** Records the nestmates of {@code obj}, used by {@link #isStableField(XField)}. */
+    private void recordNestMates(JavaClass obj) {
+        if (!NestedAccessUtil.hasNest(obj)) {
+            return;
+        }
+        try {
+            Set<String> mates = new HashSet<>();
+            for (String name : NestedAccessUtil.getNestMateClassNames(obj, AnalysisContext.currentAnalysisContext())) {
+                mates.add(ClassName.toDottedClassName(name));
+            }
+            data.nestMates.put(getDottedClassName(), mates);
+        } catch (ClassNotFoundException e) {
+            data.classesWithUnknownNestMates.add(getDottedClassName());
+        }
+    }
+
     public static boolean classHasParameter(JavaClass obj) {
         for (Attribute a : obj.getAttributes()) {
             if (a instanceof Signature) {
@@ -242,6 +273,8 @@ public class UnreadFields extends OpcodeStackDetector {
         data.myFields.clear();
         data.allMyFields.clear();
         data.calledFromConstructors.clear();
+        fieldsWrittenBeforeLambda = null;
+        fieldsWrittenBeforeLambdaFailed = false;
     }
 
     @Override
@@ -359,6 +392,7 @@ public class UnreadFields extends OpcodeStackDetector {
         }
         inFlightRFAccessor = null;
         pendingGetField = null;
+        locationsByPC = null;
         saState = 0;
         super.visit(obj);
         int flags = obj.getAccessFlags();
@@ -439,6 +473,8 @@ public class UnreadFields extends OpcodeStackDetector {
             reflectiveAccessTracker.newAccessorDeclared(inFlightRFAccessor);
             inFlightRFAccessor = null;
         }
+
+        recordWritingAccessorCreation(seen);
 
         // ---- Mark instantiations of new reflective accessors ----
 
@@ -752,14 +788,11 @@ public class UnreadFields extends OpcodeStackDetector {
                                 + data.writtenInConstructorFields.contains(f) + " " + data.writtenNonNullFields.contains(f));
                     }
 
-                    ProgramPoint p = new ProgramPoint(this);
-                    Set<ProgramPoint> s = data.assumedNonNull.get(f);
-                    if (s == null) {
-                        s = Collections.singleton(p);
-                    } else {
-                        s = Util.addTo(s, p);
-                    }
-                    data.assumedNonNull.put(f, s);
+                    // Condition (a) for a read in a lambda body; report() moves the point back unless the field is stable
+                    Map<XField, Set<ProgramPoint>> places = isWrittenBeforeLambdaCreation(f, item)
+                            ? data.lambdaReadsPendingStability
+                            : data.assumedNonNull;
+                    addProgramPoint(places, f, new ProgramPoint(this));
                     if (DEBUG) {
                         System.out.println(f + " assumed non-null in " + getFullyQualifiedMethodName());
                     }
@@ -792,6 +825,9 @@ public class UnreadFields extends OpcodeStackDetector {
                 }
             }
             data.writtenFields.add(f);
+            if (seen == Const.PUTFIELD && f.isReferenceType() && !isNeverStable(f) && isPossiblyNullWrite(item)) {
+                data.possiblyNullWrittenFields.add(f);
+            }
 
             boolean definitelyNullValue = item != null && item.isNull();
             boolean writingNull = previousOpcode == Const.ACONST_NULL
@@ -827,6 +863,7 @@ public class UnreadFields extends OpcodeStackDetector {
                 }
                 if (writingNonNull) {
                     data.assumedNonNull.remove(f);
+                    data.lambdaReadsPendingStability.remove(f);
                 }
             } else {
                 data.writtenOutsideOfInitializationFields.add(f);
@@ -835,6 +872,75 @@ public class UnreadFields extends OpcodeStackDetector {
         }
         previousPreviousOpcode = previousOpcode;
         previousOpcode = seen;
+    }
+
+    /**
+     * Records the field written by an accessor created by the current instruction, if any. Unlike
+     * {@link ReflectiveAccessTracker}, which only follows accessors stored in static fields, this does not depend on
+     * where the accessor is stored: it is used by {@link #isStableField(XField)}, which must see every possible write.
+     * <p>
+     * A {@link java.lang.reflect.Field} is recorded where it is obtained ({@code Class.getDeclaredField},
+     * {@code getField}, {@code getDeclaredFields}, {@code getFields}), not where it is used: at {@code Field.set*},
+     * {@code Lookup.unreflectSetter} or {@code Lookup.unreflectVarHandle} only the {@code Field} is on the stack, without
+     * its class and name. These calls need no handling of their own, since every {@code Field} they use comes from one of
+     * the methods above.
+     */
+    private void recordWritingAccessorCreation(int seen) {
+        int classIndex;
+        int nameIndex; // -1 when the field name is not an argument
+        if (seen == Const.INVOKEVIRTUAL && "java/lang/Class".equals(getClassConstantOperand())
+                && ("getDeclaredField".equals(getNameConstantOperand()) || "getField".equals(getNameConstantOperand()))) {
+            // clazz.getDeclaredField(String name)
+            classIndex = 1;
+            nameIndex = 0;
+        } else if (seen == Const.INVOKEVIRTUAL && "java/lang/Class".equals(getClassConstantOperand())
+                && ("getDeclaredFields".equals(getNameConstantOperand()) || "getFields".equals(getNameConstantOperand()))) {
+            // clazz.getDeclaredFields(): any field of the class may be written
+            classIndex = 0;
+            nameIndex = -1;
+        } else if (seen == Const.INVOKESTATIC && "newUpdater".equals(getNameConstantOperand())
+                && ("java/util/concurrent/atomic/AtomicReferenceFieldUpdater".equals(getClassConstantOperand())
+                        || "java/util/concurrent/atomic/AtomicIntegerFieldUpdater".equals(getClassConstantOperand())
+                        || "java/util/concurrent/atomic/AtomicLongFieldUpdater".equals(getClassConstantOperand()))) {
+            // newUpdater(Class tclass, [Class vclass,] String fieldName)
+            classIndex = getNumberArguments(getSigConstantOperand()) - 1;
+            nameIndex = 0;
+        } else if (seen == Const.INVOKEVIRTUAL && "java/lang/invoke/MethodHandles$Lookup".equals(getClassConstantOperand())
+                && isWritingAccessType(lookupAccessType(getNameConstantOperand(), getSigConstantOperand()))) {
+            // findSetter/findVarHandle/findStaticSetter/findStaticVarHandle(Class refc, String name, Class type)
+            classIndex = 2;
+            nameIndex = 1;
+        } else {
+            return;
+        }
+        if (stack.getStackDepth() <= classIndex) {
+            return;
+        }
+        Object fieldClass = stack.getStackItem(classIndex).getConstant();
+        Object fieldName = nameIndex < 0 ? null : stack.getStackItem(nameIndex).getConstant();
+        boolean knownClass = fieldClass instanceof String;
+        boolean knownName = fieldName instanceof String;
+        if (knownClass && knownName) {
+            data.reflectivelyWritableFields.add(ClassName.toDottedClassName((String) fieldClass) + "." + fieldName);
+        } else if (knownClass) {
+            data.classesWithReflectivelyWritableFields.add(ClassName.toDottedClassName((String) fieldClass));
+        } else if (knownName) {
+            // e.g. findVarHandle(getClass(), "f", ...): a field with this name in any class may be written
+            data.reflectivelyWritableFieldNames.add((String) fieldName);
+        } else {
+            data.anyFieldReflectivelyWritable = true;
+        }
+    }
+
+    private boolean isReflectivelyWritable(XField f) {
+        return data.anyFieldReflectivelyWritable
+                || data.reflectivelyWritableFieldNames.contains(f.getName())
+                || data.classesWithReflectivelyWritableFields.contains(f.getClassName())
+                || data.reflectivelyWritableFields.contains(f.getClassName() + "." + f.getName());
+    }
+
+    private static boolean isWritingAccessType(@Nullable AccessType accessType) {
+        return accessType == AccessType.SETTER || accessType == AccessType.BOTH;
     }
 
     /** Returns the access type granted by the given {@code MethodHandles.Lookup} method, or null if it is not a field lookup. */
@@ -902,6 +1008,163 @@ public class UnreadFields extends OpcodeStackDetector {
             reflectiveAccessTracker.registerReflectiveInvocation(reflectiveInvocation);
         } else if (DEBUG) {
             System.out.printf("Unresolved invocation of: %s.%s", getClassConstantOperand(), invocation);
+        }
+    }
+
+    /**
+     * A lambda body is compiled into a separate synthetic method, so a read of a field there is not preceded by the write
+     * performed in the method creating the lambda. Check condition (a): the field of {@code this} is initialized with a
+     * value that is not possibly null on every path to every creation of the lambda. Condition (b), the stability of the
+     * field, is checked in {@link #report()}. See {@link FieldsWrittenBeforeLambda}.
+     */
+    private boolean isWrittenBeforeLambdaCreation(XField f, Item item) {
+        Method method = getMethod();
+        if (method.isStatic() || !method.getName().startsWith("lambda$") || item.getFieldLoadedFromRegister() != 0
+                || fieldsWrittenBeforeLambdaFailed) {
+            return false;
+        }
+        try {
+            if (fieldsWrittenBeforeLambda == null) {
+                fieldsWrittenBeforeLambda = new FieldsWrittenBeforeLambda(getClassContext());
+            }
+            return fieldsWrittenBeforeLambda.isWrittenBeforeCreation(method, f);
+        } catch (CheckedAnalysisException | RuntimeException e) {
+            fieldsWrittenBeforeLambdaFailed = true;
+            fieldsWrittenBeforeLambda = null;
+            AnalysisContext.logError("Error computing fields written before lambda creation for " + getDottedClassName(), e);
+            return false;
+        }
+    }
+
+    /**
+     * @return true if the value written by the current {@code PUTFIELD} is possibly null, in the sense of
+     *         {@link IsNullValue#mightBeNullIncludingComplicatedPaths()}, or if it is loaded from a field and not known to
+     *         be non-null; conservatively true if unknown
+     */
+    private boolean isPossiblyNullWrite(OpcodeStack.@Nullable Item item) {
+        if (item == null || item.isNull()) {
+            return true;
+        }
+        Method method = getMethod();
+        if (BCELUtil.isSynthetic(method) && !method.getName().startsWith("lambda$")) {
+            // e.g. access$NNN accessors (bytecode for Java 10 and older) write a raw parameter on behalf of other code
+            return true;
+        }
+        if (item.isNewlyAllocated() || item.getConstant() != null) {
+            return false;
+        }
+        IsNullValue value;
+        try {
+            value = getTopValueAtPC(getClassContext().getIsNullValueDataflow(method), getPC());
+        } catch (CheckedAnalysisException | RuntimeException e) {
+            return true;
+        }
+        if (value == null) {
+            // no valid frame at this pc
+            return true;
+        }
+        if (value.isDefinitelyNotNull()) {
+            // e.g. checked for null before the write: if (saved != null) { this.f = saved; }
+            return false;
+        }
+        if (item.getXField() != null) {
+            // A value loaded from a field (GETFIELD or GETSTATIC), e.g. this.f = other.f or this.f = this.backup: it is
+            // NN_UNKNOWN, but the source field may itself never have been initialized, so it cannot prove anything.
+            return true;
+        }
+        return value.mightBeNullIncludingComplicatedPaths();
+    }
+
+    /**
+     * Equivalent to {@code dataflow.getAnalysis().getFactAtPC(dataflow.getCFG(), pc).getTopValue()}, without scanning the
+     * whole CFG for every call: the locations of the current method are indexed by pc once. As in
+     * {@link edu.umd.cs.findbugs.ba.FrameDataflowAnalysis#getFactAtPC}, the valid frames of all locations with this pc
+     * (e.g. a JSR finally subroutine inlined more than once by the CFG builder) are merged, here only for the top of the
+     * stack.
+     *
+     * @return the merged value, or null if the merged frame is not valid (no valid frame, or frames of different sizes)
+     */
+    private @Nullable IsNullValue getTopValueAtPC(IsNullValueDataflow dataflow, int pc) throws DataflowAnalysisException {
+        if (locationsByPC == null) {
+            Map<Integer, List<Location>> index = new HashMap<>();
+            for (Location location : dataflow.getCFG().locations()) {
+                index.computeIfAbsent(location.getHandle().getPosition(), k -> new ArrayList<>()).add(location);
+            }
+            locationsByPC = index;
+        }
+        IsNullValue result = null;
+        int numSlots = -1;
+        for (Location location : locationsByPC.getOrDefault(pc, Collections.emptyList())) {
+            IsNullValueFrame frame = dataflow.getAnalysis().getFactAtLocation(location);
+            if (!frame.isValid()) {
+                continue;
+            }
+            if (result == null) {
+                numSlots = frame.getNumSlots();
+                result = frame.getTopValue();
+            } else if (frame.getNumSlots() != numSlots) {
+                // FrameDataflowAnalysis.mergeInto() makes the merge BOTTOM, which is not valid
+                return null;
+            } else {
+                result = IsNullValue.merge(result, frame.getTopValue());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @return true if {@link #isStableField(XField)} is false for {@code f} whatever its writes, so tracking possibly null
+     *         writes to it is useless. An unresolved field might turn out to be private, so it is still tracked.
+     */
+    private static boolean isNeverStable(XField f) {
+        return f.isResolved() && (!f.isPrivate() || (f.getAccessFlags() & Const.ACC_TRANSIENT) != 0);
+    }
+
+    private static void addProgramPoint(Map<XField, Set<ProgramPoint>> places, XField f, ProgramPoint p) {
+        Set<ProgramPoint> s = places.get(f);
+        places.put(f, s == null ? Collections.singleton(p) : Util.addTo(s, p));
+    }
+
+    /**
+     * Condition (b): once initialized, the field can never become null again. The field must be resolved, private and
+     * not transient; its declaring class and all of its nestmates must have been analyzed; no analyzed write may store a
+     * possibly null value (see {@link #isPossiblyNullWrite(OpcodeStack.Item)}); and no accessor able to write
+     * it may be created (see {@link #recordWritingAccessorCreation(int)}) or be tracked by
+     * {@link ReflectiveAccessTracker}. Must be called after all classes have been visited.
+     */
+    private boolean isStableField(XField f) {
+        return f.isResolved() && f.isPrivate() && (f.getAccessFlags() & Const.ACC_TRANSIENT) == 0
+                && areAllWritersAnalyzed(f.getClassName())
+                && !data.possiblyNullWrittenFields.contains(f)
+                && !isReflectivelyWritable(f)
+                && !reflectiveAccessTracker.getWrittenFields().contains(f);
+    }
+
+    /**
+     * @return true if every class that can write a private field of {@code className} without a synthetic accessor,
+     *         i.e. the class itself and its nestmates, has been analyzed
+     */
+    private boolean areAllWritersAnalyzed(@DottedClassName String className) {
+        if (!data.classesScanned.contains(className) || data.classesWithUnknownNestMates.contains(className)) {
+            return false;
+        }
+        Set<String> mates = data.nestMates.get(className);
+        return mates == null || data.classesScanned.containsAll(mates);
+    }
+
+    /**
+     * Moves the places in lambda bodies back to {@code assumedNonNull} for fields that are not stable. Must run after
+     * {@code reflectiveAccessTracker.resolve()}.
+     */
+    private void moveUnstableLambdaReadsToAssumedNonNull() {
+        for (Map.Entry<XField, Set<ProgramPoint>> entry : data.lambdaReadsPendingStability.entrySet()) {
+            XField f = entry.getKey();
+            if (entry.getValue().isEmpty() || isStableField(f)) {
+                continue;
+            }
+            for (ProgramPoint p : entry.getValue()) {
+                addProgramPoint(data.assumedNonNull, f, p);
+            }
         }
     }
 
@@ -991,6 +1254,7 @@ public class UnreadFields extends OpcodeStackDetector {
         }
 
         reflectiveAccessTracker.resolve();
+        moveUnstableLambdaReadsToAssumedNonNull();
 
         // Don't report anything about ejb3Fields
         HashSet<XField> unknownAnotationAndUnwritten = new HashSet<>(data.unknownAnnotation.keySet());
