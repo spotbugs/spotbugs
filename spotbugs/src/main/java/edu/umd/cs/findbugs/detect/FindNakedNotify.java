@@ -45,6 +45,8 @@ public class FindNakedNotify extends BytecodeScanningDetector implements Statele
 
     private int notifyPC;
 
+    private int nullGuardTarget;
+
     /**
      * True when this method performed a visible state update after the previous
      * synchronized region (or method entry) and before the current
@@ -65,6 +67,7 @@ public class FindNakedNotify extends BytecodeScanningDetector implements Statele
 
     @Override
     public void visit(Code obj) {
+        nullGuardTarget = -1;
         stage = synchronizedMethod ? Stage.MONITOR_ENTERED : Stage.START;
         stateUpdatedBeforeSync = false;
         super.visit(obj);
@@ -82,6 +85,7 @@ public class FindNakedNotify extends BytecodeScanningDetector implements Statele
         switch (stage) {
         case START:
             if (seen == Const.MONITORENTER) {
+                nullGuardTarget = -1;
                 stage = Stage.MONITOR_ENTERED;
             }
             break;
@@ -93,7 +97,11 @@ public class FindNakedNotify extends BytecodeScanningDetector implements Statele
         case LOADED:
             if (isRegisterLoad() || isRegisterStore() || seen == Const.GETSTATIC || seen == Const.GETFIELD) {
                 break;
+            } else if ((seen == Const.IFNULL || seen == Const.IFNONNULL) && nullGuardTarget < 0 && getBranchTarget() > getPC()) {
+                // A null guard may skip the notification, but must rejoin immediately after it.
+                nullGuardTarget = getBranchTarget();
             } else if (seen == Const.INVOKEVIRTUAL
+                    && (nullGuardTarget < 0 || nullGuardTarget == getNextPC())
                     && ("notify".equals(getNameConstantOperand()) || "notifyAll".equals(getNameConstantOperand()))
                     && "()V".equals(getSigConstantOperand())) {
                 stage = Stage.NOTIFY_CALLED;
