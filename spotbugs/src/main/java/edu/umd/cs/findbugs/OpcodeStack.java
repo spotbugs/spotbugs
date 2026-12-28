@@ -138,6 +138,13 @@ public class OpcodeStack {
     private static final boolean DEBUG2 = DEBUG;
 
     private static final Map<Pair<String, String>, String> IMMUTABLE_RETURNER_MAP = new HashMap<>();
+
+    /**
+     * Maps each unmodifiable collection of {@link #IMMUTABLE_RETURNER_MAP} to the one of the same kind (List, Set or Map)
+     * returned by {@code List.of()}, {@code Set.of()} or {@code Map.of()}.
+     */
+    private static final Map<String, String> UNMODIFIABLE_COLLECTION_KINDS = new HashMap<>();
+
     static {
         IMMUTABLE_RETURNER_MAP.put(Pair.of(JAVA_UTIL_COLLECTIONS, "emptyList"), "Ljava/util/Collections$EmptyList;");
         IMMUTABLE_RETURNER_MAP.put(Pair.of(JAVA_UTIL_COLLECTIONS, "emptyMap"), "Ljava/util/Collections$EmptyMap;");
@@ -171,6 +178,15 @@ public class OpcodeStack {
 
         IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_SET, "of"), "Ljava/util/ImmutableCollections$AbstractImmutableSet;");
         IMMUTABLE_RETURNER_MAP.put(Pair.of(Values.SLASHED_JAVA_UTIL_SET, "copyOf"), "Ljava/util/ImmutableCollections$AbstractImmutableSet;");
+
+        for (String kind : List.of("List", "Set", "Map")) {
+            String unmodifiable = IMMUTABLE_RETURNER_MAP.get(Pair.of("java/util/" + kind, "of"));
+            for (String signature : IMMUTABLE_RETURNER_MAP.values()) {
+                if (signature.endsWith(kind + ";")) {
+                    UNMODIFIABLE_COLLECTION_KINDS.put(signature, unmodifiable);
+                }
+            }
+        }
     }
 
     @StaticConstant
@@ -552,6 +568,12 @@ public class OpcodeStack {
                 m.signature = i2.signature;
             } else if (i2.isNull()) {
                 m.signature = i1.signature;
+            } else {
+                String kind = UNMODIFIABLE_COLLECTION_KINDS.get(i1.signature);
+                if (kind != null && kind.equals(UNMODIFIABLE_COLLECTION_KINDS.get(i2.signature))) {
+                    // e.g. List.copyOf(list) on one path and Collections.emptyList() on the other: still an unmodifiable list
+                    m.signature = kind;
+                }
             }
             if (Objects.equals(i1.constValue, i2.constValue)) {
                 m.constValue = i1.constValue;
