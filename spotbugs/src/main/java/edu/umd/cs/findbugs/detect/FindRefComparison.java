@@ -584,7 +584,10 @@ public class FindRefComparison implements Detector, ExtendedTypes {
 
         @Override
         protected boolean isReferenceType(byte type) {
-            return super.isReferenceType(type) || type == T_STATIC_STRING || type == T_DYNAMIC_STRING;
+            return super.isReferenceType(type)
+                    || type == T_STATIC_STRING
+                    || type == T_DYNAMIC_STRING
+                    || type == T_PARAMETER_STRING;
         }
 
         @Override
