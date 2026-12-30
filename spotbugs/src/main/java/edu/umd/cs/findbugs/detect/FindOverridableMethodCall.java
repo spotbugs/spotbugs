@@ -114,6 +114,7 @@ public class FindOverridableMethodCall extends OpcodeStackDetector {
     private boolean uncertainFlow;
     private boolean cloneOrReadObject;
     private boolean mayUseStoredReferences;
+    private boolean receiverEscaped;
 
     private static final String FUNCTION_PACKAGE = "java/util/function/";
     private static final String PREDICATE = FUNCTION_PACKAGE + "Predicate";
@@ -197,6 +198,7 @@ public class FindOverridableMethodCall extends OpcodeStackDetector {
         uncertainFlow = method.getCode() != null && method.getCode().getExceptionTable().length > 0;
         cloneOrReadObject = isCurrentMethodClone() || isCurrentMethodReadObject();
         mayUseStoredReferences = false;
+        receiverEscaped = false;
     }
 
     @Override
@@ -286,19 +288,34 @@ public class FindOverridableMethodCall extends OpcodeStackDetector {
             trackReferenceInvocation(opcode == Const.INVOKESTATIC);
             break;
         case Const.PUTFIELD:
-            DeferredValue value = deferredValues.get(stack.getStackItem(0).getPC());
-            if (value != null && isLifecycleReceiver(stack.getStackItem(1))) {
-                value.references.forEach(ref -> ref.stored = true);
-                storedReferences.computeIfAbsent(getFieldDescriptorOperand(), field -> new HashSet<>()).addAll(value.references);
+            if (isLifecycleReceiver(stack.getStackItem(1))) {
+                FieldDescriptor field = getFieldDescriptorOperand();
+                // A straight-line assignment replaces the old callback, even for an unknown value.
+                if (!uncertainFlow) {
+                    storedReferences.remove(field);
+                }
+                Set<LifecycleReference> references = referencesAtStackOffset(0);
+                if (!references.isEmpty()) {
+                    references.forEach(ref -> ref.stored = true);
+                    storedReferences.computeIfAbsent(field, key -> new HashSet<>()).addAll(references);
+                }
+            } else {
+                markPossiblyInvoked(referencesAtStackOffset(0));
+                receiverEscaped |= isLifecycleReceiver(stack.getStackItem(0));
             }
             mayUseStoredReferences |= cloneOrReadObject && isLifecycleReceiver(stack.getStackItem(0));
             break;
         case Const.GETFIELD:
-            markPossiblyInvoked(storedReferences.getOrDefault(getFieldDescriptorOperand(), Set.of()));
+            Set<LifecycleReference> stored = storedReferences.get(getFieldDescriptorOperand());
+            if (stored != null && isLifecycleReceiver(stack.getStackItem(0))) {
+                // Loading a callback can just copy it. Follow its value until a use.
+                deferredValues.put(getPC(), new DeferredValue("", new HashSet<>(stored)));
+            }
             break;
         case Const.AASTORE:
         case Const.PUTSTATIC:
             markPossiblyInvoked(referencesAtStackOffset(0));
+            receiverEscaped |= isLifecycleReceiver(stack.getStackItem(0));
             mayUseStoredReferences |= cloneOrReadObject && isLifecycleReceiver(stack.getStackItem(0));
             break;
         default:
@@ -389,24 +406,26 @@ public class FindOverridableMethodCall extends OpcodeStackDetector {
             deferredValues.put(getPC(), new DeferredValue(result, references));
             return;
         }
-        markPossiblyInvoked(references);
         // javac null-checks a bound receiver and discards the result before creating its method reference.
-        if (cloneOrReadObject && isSingleArgumentNullCheck(isStatic) && getNextOpcode() == Const.POP) {
+        if (isSingleArgumentNullCheck(isStatic) && getNextOpcode() == Const.POP) {
             return;
         }
-        // An unknown call can invoke a stored callback without consuming the lifecycle receiver directly.
+        markPossiblyInvoked(references);
         if (cloneOrReadObject && !storedReferences.isEmpty()) {
             mayUseStoredReferences = true;
         }
-        if (cloneOrReadObject || !storedReferences.isEmpty()) {
-            for (int i = 0; i < consumed; i++) {
-                if (isLifecycleReceiver(stack.getStackItem(i))) {
-                    // The call can also retain the receiver before a callback is stored.
-                    mayUseStoredReferences |= cloneOrReadObject;
-                    storedReferences.values().forEach(FindOverridableMethodCall::markPossiblyInvoked);
-                    break;
-                }
+        // The implicit super() call alone does not publish the receiver.
+        int inputs = Const.CONSTRUCTOR_NAME.equals(getNameConstantOperand()) ? argumentCount : consumed;
+        for (int i = 0; i < inputs; i++) {
+            if (isLifecycleReceiver(stack.getStackItem(i))) {
+                receiverEscaped = true;
+                mayUseStoredReferences |= cloneOrReadObject;
+                break;
             }
+        }
+        // After publication even a static call can reach the current fields.
+        if (receiverEscaped) {
+            storedReferences.values().forEach(FindOverridableMethodCall::markPossiblyInvoked);
         }
     }
 
