@@ -38,6 +38,20 @@ class Issue2837Test extends AbstractIntegrationTest {
     }
 
     @Test
+    void distinguishesFieldStorageFromConstructorTimeUse() {
+        performAnalysis("ghIssues/Issue2837$Replaced.class",
+                "ghIssues/Issue2837$Copied.class",
+                "ghIssues/Issue2837$Published.class");
+
+        String bug = "MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR";
+        assertNoBugInClass(bug, "Issue2837$Replaced");
+        assertNoBugInClass(bug, "Issue2837$Copied");
+        assertBugTypeCount(bug, 1);
+        assertBugInMethodAtLineWithConfidence(bug, "Issue2837$Published",
+                Const.CONSTRUCTOR_NAME, 167, Confidence.LOW);
+    }
+
+    @Test
     void keepsWarningsWhenAnInvokedCallbackCouldReachTheStoredReference() {
         String fixture = "DeferredLifecycleMethodReferences";
         performAnalysis("overridableMethodCall/" + fixture + ".class");
