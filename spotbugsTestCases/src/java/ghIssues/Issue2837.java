@@ -134,4 +134,46 @@ public class Issue2837 {
         public void consume(String value) {
         }
     }
+
+    public static class Replaced {
+        private Predicate<String> callback;
+
+        public Replaced() {
+            callback = this::check;
+            callback = value -> true;
+            callback.test("");
+        }
+
+        public boolean check(String value) {
+            return value.isEmpty();
+        }
+    }
+
+    public static class Copied {
+        private final Predicate<String> original = this::check;
+        private final Predicate<String> copy = original;
+
+        public boolean check(String value) {
+            return value.isEmpty();
+        }
+    }
+
+    public static class Published {
+        private static Published published;
+        private final Predicate<String> callback;
+
+        public Published() {
+            published = this;
+            callback = Predicate.not(this::check);
+            fire();
+        }
+
+        private static void fire() {
+            published.callback.test("");
+        }
+
+        public boolean check(String value) {
+            return value.isEmpty();
+        }
+    }
 }
