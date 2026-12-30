@@ -171,6 +171,10 @@ public class SAXBugCollectionHandler extends DefaultHandler {
         // So, qName is the name of the element.
 
         if (discardedElement(qName)) {
+            if (FIND_BUGS_FILTER.equals(topLevelName)) {
+                // These only appear in saved results. Discarding them would also discard their children.
+                throw new SAXException("Unknown filter element <" + qName + ">");
+            }
             nestingOfIgnoredElements++;
         } else if (nestingOfIgnoredElements > 0) {
             // ignore it
@@ -505,6 +509,10 @@ public class SAXBugCollectionHandler extends DefaultHandler {
             addMatcher(new SourceMatcher(getRequiredAttribute(attributes, "name", qName)));
         } else if ("Annotation".equals(qName)) {
             addMatcher(new AnnotationMatcher(getRequiredAttribute(attributes, "name", qName)));
+        } else if (FIND_BUGS_FILTER.equals(topLevelName)) {
+            // Skipping it would also skip its children, and an empty <Match> matches every bug.
+            // Filters saved in analysis results stay lenient, as older versions wrote elements such as <Designation>.
+            throw new SAXException("Unknown filter element <" + qName + ">");
         }
         nextMatchedIsDisabled = false;
     }
