@@ -200,6 +200,23 @@ Match bug types from specified methods of a class by their abbreviations
     <Bug code="DC" />
   </Match>
 
+Match a constructor
+^^^^^^^^^^^^^^^^^^^
+
+The JVM name for a constructor is ``<init>``. Write it as ``&lt;init&gt;`` in XML.
+In an exclusion filter, this clause suppresses reports whose primary method is the
+``MyClass(String)`` constructor of ``com.foobar.MyClass``.
+
+.. code:: xml
+
+  <Match>
+    <Class name="com.foobar.MyClass" />
+    <Method name="&lt;init&gt;" params="java.lang.String" returns="void" />
+  </Match>
+
+To match the no-argument constructor, use ``params=""`` and keep ``returns="void"``.
+To match all constructors of this class, omit both ``params`` and ``returns``.
+
 Match a particular bug pattern in a particular method
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
