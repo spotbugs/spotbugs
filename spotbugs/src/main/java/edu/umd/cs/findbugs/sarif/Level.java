@@ -1,5 +1,7 @@
 package edu.umd.cs.findbugs.sarif;
 
+import java.util.Locale;
+
 import com.google.gson.annotations.SerializedName;
 
 import edu.umd.cs.findbugs.BugRankCategory;
@@ -35,7 +37,7 @@ enum Level {
     NONE;
 
     public String toJsonString() {
-        return name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 
     static @NonNull Level fromBugRank(int bugRank) {
