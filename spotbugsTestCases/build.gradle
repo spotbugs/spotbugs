@@ -45,7 +45,7 @@ dependencies {
   implementation 'org.junit.jupiter:junit-jupiter-engine:6.1.3'
   implementation 'org.junit.jupiter:junit-jupiter-params:6.1.3'
   implementation 'org.springframework:spring-core:7.1.1'
-  implementation 'org.testng:testng:7.12.0'
+  implementation 'org.testng:testng:7.13.0'
 }
 
 // spotbugs takes a long time to analyse the module but we don't need that
