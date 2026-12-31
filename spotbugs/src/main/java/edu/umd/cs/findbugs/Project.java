@@ -770,12 +770,7 @@ public class Project implements XMLWriteable, AutoCloseable {
     private String convertToRelative(String srcFile, String base) {
         String slash = SystemProperties.getProperty("file.separator");
 
-        if (FILE_IGNORE_CASE) {
-            srcFile = srcFile.toLowerCase();
-            base = base.toLowerCase();
-        }
-
-        if (base.equals(srcFile)) {
+        if (base.length() == srcFile.length() && base.regionMatches(FILE_IGNORE_CASE, 0, srcFile, 0, base.length())) {
             return ".";
         }
 
@@ -783,52 +778,28 @@ public class Project implements XMLWriteable, AutoCloseable {
             base = base + slash;
         }
 
-        if (base.length() <= srcFile.length()) {
-            String root = srcFile.substring(0, base.length());
-            if (root.equals(base)) {
-                // Strip off the base directory, make relative
-                // the src part might already start with a relative marker, so only add if it's not there
-                String relativePrefix = "." + File.separator;
-                String srcPostfix = srcFile.substring(base.length());
-                return srcPostfix.startsWith(relativePrefix) ? srcPostfix : relativePrefix + srcPostfix;
-            }
+        if (srcFile.regionMatches(FILE_IGNORE_CASE, 0, base, 0, base.length())) {
+            String relativePrefix = "." + slash;
+            String srcPostfix = srcFile.substring(base.length());
+            return srcPostfix.startsWith(relativePrefix) ? srcPostfix : relativePrefix + srcPostfix;
         }
 
-        // See if we can build a relative path above the base using .. notation
+        // Include the separator so that "app" and "application" are distinct directories.
+        int branchPoint = 0;
         int slashPos = srcFile.indexOf(slash);
-        int branchPoint;
-        if (slashPos >= 0) {
-            String subPath = srcFile.substring(0, slashPos);
-            if ((subPath.isEmpty()) || base.startsWith(subPath)) {
-                branchPoint = slashPos + 1;
-                slashPos = srcFile.indexOf(slash, branchPoint);
-                while (slashPos >= 0) {
-                    subPath = srcFile.substring(0, slashPos);
-                    if (base.startsWith(subPath)) {
-                        branchPoint = slashPos + 1;
-                    } else {
-                        break;
-                    }
-                    slashPos = srcFile.indexOf(slash, branchPoint);
-                }
-
-                int slashCount = 0;
-                slashPos = base.indexOf(slash, branchPoint);
-                while (slashPos >= 0) {
-                    slashCount++;
-                    slashPos = base.indexOf(slash, slashPos + 1);
-                }
-
-                StringBuilder path = new StringBuilder();
-                String upDir = ".." + slash;
-                for (int i = 0; i < slashCount; i++) {
-                    path.append(upDir);
-                }
-                path.append(srcFile.substring(branchPoint));
-                return path.toString();
-            }
+        while (slashPos >= 0 && base.regionMatches(FILE_IGNORE_CASE, 0, srcFile, 0, slashPos + 1)) {
+            branchPoint = slashPos + 1;
+            slashPos = srcFile.indexOf(slash, branchPoint);
         }
-        return srcFile;
+        if (branchPoint == 0) {
+            return srcFile;
+        }
+
+        StringBuilder path = new StringBuilder();
+        for (int pos = base.indexOf(slash, branchPoint); pos >= 0; pos = base.indexOf(slash, pos + 1)) {
+            path.append("..").append(slash);
+        }
+        return path.append(srcFile.substring(branchPoint)).toString();
     }
 
     /**
