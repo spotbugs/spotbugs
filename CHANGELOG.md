@@ -24,6 +24,7 @@ Currently the versioning policy of this project follows [Semantic Versioning v2.
 - Fix repeated parsing of the same classes when an analysis uses more than 10,000 classes ([#4522](https://github.com/spotbugs/spotbugs/issues/4522))
 - Fix Eclipse plugin classpath computation for plug-in projects: replace removed/internal PDE APIs with public API, and add resolved fragments of dependencies to the auxiliary classpath. ([#4297](https://github.com/spotbugs/spotbugs/pull/4297))
 - Sign the `.tgz` and `.zip` archives on the GitHub release page again and list their checksums there. Release 4.10.5 has neither, because the archives left the Maven publication in [#4265](https://github.com/spotbugs/spotbugs/pull/4265)
+- Preserve the release name, timestamp and class statistics in subsequent reports when generating multiple reports in one run ([#4529](https://github.com/spotbugs/spotbugs/issues/4529))
 
 - Fix false negatives in reference comparison detection when a String parameter is merged with another value ([#4543](https://github.com/spotbugs/spotbugs/issues/4543))
 
