@@ -27,6 +27,7 @@ import org.apache.bcel.Const;
 import org.apache.bcel.generic.ALOAD;
 import org.apache.bcel.generic.ATHROW;
 import org.apache.bcel.generic.CodeExceptionGen;
+import org.apache.bcel.generic.GETFIELD;
 import org.apache.bcel.generic.IF_ACMPNE;
 import org.apache.bcel.generic.Instruction;
 import org.apache.bcel.generic.InstructionHandle;
@@ -669,6 +670,13 @@ public class IsNullValueAnalysis extends FrameDataflowAnalysis<IsNullValue, IsNu
             short secondToLastOpcode = prev.getInstruction().getOpcode();
             // System.out.println("Second last opcode: " +
             // Const.Const.getOpcodeName(secondToLastOpcode));
+            if (secondToLastOpcode == Const.GETFIELD) {
+                IsNullConditionDecision fieldDecision = getDecisionForKnownIntFieldComparison(basicBlock, prev,
+                        lastInSourceOpcode);
+                if (fieldDecision != null) {
+                    return fieldDecision;
+                }
+            }
             if (secondToLastOpcode != Const.INSTANCEOF) {
                 return null;
             }
@@ -836,6 +844,34 @@ public class IsNullValueAnalysis extends FrameDataflowAnalysis<IsNullValue, IsNu
             throw new IllegalStateException();
         }
 
+    }
+
+    private @Nullable IsNullConditionDecision getDecisionForKnownIntFieldComparison(BasicBlock basicBlock,
+            InstructionHandle getfieldHandle, short branchOpcode) throws DataflowAnalysisException {
+        Instruction instruction = getfieldHandle.getInstruction();
+        if (!(instruction instanceof GETFIELD)) {
+            return null;
+        }
+        GETFIELD getfield = (GETFIELD) instruction;
+        String signature = getfield.getSignature(methodGen.getConstantPool());
+        if (!"Z".equals(signature) && !"I".equals(signature) && !"B".equals(signature)) {
+            return null;
+        }
+        Location atGetfield = new Location(getfieldHandle, basicBlock);
+        ValueNumberFrame vnaAfterGetfield = vnaDataflow.getFactAfterLocation(atGetfield);
+        if (!vnaAfterGetfield.isValid()) {
+            return null;
+        }
+        ValueNumber testedValue = vnaAfterGetfield.getTopValue();
+        Integer knownInt = vnaDataflow.getIntegerConstant(testedValue);
+        if (knownInt == null) {
+            return null;
+        }
+        boolean isZero = knownInt == 0;
+        boolean ifeq = branchOpcode == Const.IFEQ;
+        boolean ifcmpFeasible = ifeq == isZero;
+        IsNullValue feasibleEdge = IsNullValue.pathSensitiveNonNullValue();
+        return new IsNullConditionDecision(null, ifcmpFeasible ? feasibleEdge : null, ifcmpFeasible ? null : feasibleEdge);
     }
 
     private IsNullConditionDecision handleIfNull(IsNullValue tos, ValueNumber prevTopValue, boolean ifnull) {
