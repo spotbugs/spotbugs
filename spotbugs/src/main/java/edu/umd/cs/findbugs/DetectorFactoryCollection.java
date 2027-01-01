@@ -384,6 +384,10 @@ public class DetectorFactoryCollection {
             registerDetector(factory);
         }
 
+        registerBugMetadata(plugin);
+    }
+
+    private void registerBugMetadata(Plugin plugin) {
         for (BugCategory bugCategory : plugin.getBugCategories()) {
             registerBugCategory(bugCategory);
         }
@@ -415,6 +419,11 @@ public class DetectorFactoryCollection {
         }
         for (BugCode bugCode : plugin.getBugCodes()) {
             unRegisterBugCode(bugCode);
+        }
+
+        // The plugin may share categories, patterns or codes with plugins that stay loaded, e.g. the core plugin
+        for (Plugin remaining : plugins()) {
+            registerBugMetadata(remaining);
         }
     }
 

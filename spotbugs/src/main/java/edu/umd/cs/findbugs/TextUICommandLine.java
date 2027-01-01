@@ -535,11 +535,21 @@ public class TextUICommandLine extends FindBugsCommandLine {
         } else if ("-choosePlugins".equals(option)) {
             // Selectively enable/disable plugins
             choose(argument, "Plugin choices", (enabled, what) -> {
-                Plugin plugin = DetectorFactoryCollection.instance().getPluginById(what);
+                // The collection only holds the plugins which were enabled when it was created,
+                // so look the plugin up among all known plugins
+                DetectorFactoryCollection factoryCollection = DetectorFactoryCollection.instance();
+                Plugin plugin = Plugin.getByPluginId(what);
                 if (plugin == null) {
                     throw new IllegalArgumentException("Unknown plugin: " + what);
                 }
                 plugin.setGloballyEnabled(enabled);
+
+                boolean loaded = factoryCollection.getPluginById(what) != null;
+                if (enabled && !loaded) {
+                    factoryCollection.loadPlugin(plugin);
+                } else if (!enabled && loaded) {
+                    factoryCollection.unLoadPlugin(plugin);
+                }
             });
         } else if ("-adjustPriority".equals(option)) {
             // Selectively raise, lower, suppress or set the priority of warnings

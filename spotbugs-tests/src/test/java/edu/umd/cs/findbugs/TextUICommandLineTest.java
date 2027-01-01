@@ -1,20 +1,28 @@
 package edu.umd.cs.findbugs;
 
+import edu.umd.cs.findbugs.ba.ClassContext;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.isA;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TextUICommandLineTest {
+    private static final String TEST_PLUGIN_ID = "com.example.choose-plugins-test-plugin";
+    private static final String TEST_BUG_TYPE = "TEST_REPORT_EVERY_CLASS";
+
     @Test
     void handleOutputFileReturnsRemainingPart() throws IOException {
         Path file = Files.createTempFile("spotbugs", ".xml");
@@ -161,5 +169,120 @@ class TextUICommandLineTest {
 
         assertThat("After -conserveSpace, settingList must be MIN_EFFORT",
                 commandLine.getSettingList(), is(FindBugs.MIN_EFFORT));
+    }
+
+    /**
+     * Regression test for Issue 2617:
+     * {@code -choosePlugins -id} must keep the detectors of that plugin out of the analysis.
+     */
+    @Test
+    void choosePluginsDisablesPlugin() throws Exception {
+        try (Plugin plugin = loadTestPlugin()) {
+            try {
+                assertThat(analyzeWithOptions(), containsString(TEST_BUG_TYPE));
+                assertThat(analyzeWithOptions("-choosePlugins", "-" + TEST_PLUGIN_ID), not(containsString(TEST_BUG_TYPE)));
+
+                // The test plugin declares the bug code "NP" too, the one of the core plugin has to survive
+                BugCode bugCode = DetectorFactoryCollection.instance().lookupBugCode("NP");
+                assertThat(bugCode, sameInstance(findBugCode(DetectorFactoryCollection.instance().getCorePlugin(), "NP")));
+            } finally {
+                Plugin.removeCustomPlugin(plugin);
+            }
+        }
+    }
+
+    /**
+     * Regression test for Issue 2617:
+     * {@code -choosePlugins +id} must enable a plugin which is known but not enabled by default,
+     * as it is the case for the plugins in the {@code optionalPlugin} directory.
+     */
+    @Test
+    void choosePluginsEnablesOptionalPlugin() throws Exception {
+        try (Plugin plugin = loadTestPlugin()) {
+            try {
+                DetectorFactoryCollection.instance().unLoadPlugin(plugin);
+
+                assertThat(analyzeWithOptions(), not(containsString(TEST_BUG_TYPE)));
+                assertThat(analyzeWithOptions("-choosePlugins", "+" + TEST_PLUGIN_ID), containsString(TEST_BUG_TYPE));
+            } finally {
+                Plugin.removeCustomPlugin(plugin);
+            }
+        }
+    }
+
+    @Test
+    void choosePluginsRejectsUnknownPlugin() {
+        TextUICommandLine commandLine = new TextUICommandLine();
+        assertThrows(IllegalArgumentException.class,
+                () -> commandLine.handleOptionWithArgument("-choosePlugins", "-com.example.unknown"));
+    }
+
+    private static BugCode findBugCode(Plugin plugin, String abbrev) {
+        return plugin.getBugCodes().stream().filter(code -> abbrev.equals(code.getAbbrev())).findFirst().orElseThrow();
+    }
+
+    /**
+     * Analyzes this test class and returns the XML report.
+     */
+    private static String analyzeWithOptions(String... optionAndArgument) throws Exception {
+        Path xmlFile = Files.createTempFile("spotbugs", ".xml");
+        TextUICommandLine commandLine = new TextUICommandLine();
+        try (FindBugs2 findbugs = new FindBugs2()) {
+            commandLine.handleOption("-xml", "=" + xmlFile.toFile().getAbsolutePath());
+            if (optionAndArgument.length > 0) {
+                commandLine.handleOptionWithArgument(optionAndArgument[0], optionAndArgument[1]);
+            }
+            commandLine.getProject().addFile(Path.of(TextUICommandLineTest.class.getResource("TextUICommandLineTest.class").toURI()).toString());
+            commandLine.configureEngine(findbugs);
+            findbugs.execute();
+        }
+        return Files.readString(xmlFile, StandardCharsets.UTF_8);
+    }
+
+    private static Plugin loadTestPlugin() throws Exception {
+        Path jar = Files.createTempFile("spotbugs-test-plugin", ".jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            writeJarEntry(out, "findbugs.xml", "<FindbugsPlugin pluginid=\"" + TEST_PLUGIN_ID + "\">"
+                    + "<Detector class=\"" + ReportEveryClass.class.getName() + "\" reports=\"" + TEST_BUG_TYPE + "\"/>"
+                    + "<BugPattern type=\"" + TEST_BUG_TYPE + "\" abbrev=\"NP\" category=\"CORRECTNESS\"/>"
+                    + "</FindbugsPlugin>");
+            writeJarEntry(out, "messages.xml", "<MessageCollection>"
+                    + "<Plugin><ShortDescription>Test plugin</ShortDescription></Plugin>"
+                    + "<Detector class=\"" + ReportEveryClass.class.getName() + "\"><Details>Test</Details></Detector>"
+                    + "<BugPattern type=\"" + TEST_BUG_TYPE + "\"><ShortDescription>Test</ShortDescription>"
+                    + "<LongDescription>Test</LongDescription><Details>Test</Details></BugPattern>"
+                    + "<BugCode abbrev=\"NP\">Test plugin code</BugCode>"
+                    + "</MessageCollection>");
+        }
+        jar.toFile().deleteOnExit();
+        return Plugin.loadCustomPlugin(jar.toFile(), null);
+    }
+
+    private static void writeJarEntry(JarOutputStream out, String name, String content) throws IOException {
+        out.putNextEntry(new JarEntry(name));
+        out.write(content.getBytes(StandardCharsets.UTF_8));
+        out.closeEntry();
+    }
+
+    /**
+     * Detector of the test plugin, reports every analyzed class.
+     */
+    public static class ReportEveryClass implements Detector {
+        private final BugReporter bugReporter;
+
+        public ReportEveryClass(BugReporter bugReporter) {
+            this.bugReporter = bugReporter;
+        }
+
+        @Override
+        public void visitClassContext(ClassContext classContext) {
+            bugReporter.reportBug(new BugInstance(this, TEST_BUG_TYPE, Priorities.HIGH_PRIORITY)
+                    .addClass(classContext.getJavaClass()));
+        }
+
+        @Override
+        public void report() {
+            // nothing left to report
+        }
     }
 }
