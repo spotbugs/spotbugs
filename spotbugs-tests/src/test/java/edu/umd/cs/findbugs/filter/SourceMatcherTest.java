@@ -178,6 +178,33 @@ class SourceMatcherTest {
         assertFalse(sm.match(bug), "The regex does not match the source directory of the given java file");
     }
 
+    @Test
+    void testRealPathMatchWithForwardSlashes() throws IOException {
+        bug.addClass("SourceMatcherTest", null);
+        ClassAnnotation primaryClass = bug.getPrimaryClass();
+        primaryClass.setSourceLines(SourceLineAnnotation.createUnknown("SourceMatcherTest", "SourceMatcherTest.java"));
+
+        Project testProject = new Project();
+        String sourceDir = "src/test/java/edu/umd/cs/findbugs/filter";
+        testProject.addSourceDirs(Collections.singletonList(sourceDir));
+        AnalysisContext.setCurrentAnalysisContext(new AnalysisContext(testProject));
+
+        // forward slashes match on every platform
+        SourceMatcher sm = new SourceMatcher("~.*/test/java/.*");
+        assertTrue(sm.match(bug));
+        sm = new SourceMatcher("~.*/main/java/.*");
+        assertFalse(sm.match(bug));
+
+        // filters written for the platform's own separator keep working
+        String realPath = new File(sourceDir, "SourceMatcherTest.java").getCanonicalPath();
+        sm = new SourceMatcher(realPath);
+        assertTrue(sm.match(bug));
+        sm = new SourceMatcher(realPath.replace(File.separatorChar, '/'));
+        assertTrue(sm.match(bug));
+        sm = new SourceMatcher("~.*[/\\\\]test[/\\\\]java[/\\\\].*");
+        assertTrue(sm.match(bug));
+    }
+
     private String writeXMLAndGetStringOutput(SourceMatcher matcher, boolean disabled) throws IOException {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
         XMLOutput xmlOutput = new OutputStreamXMLOutput(outputStream);

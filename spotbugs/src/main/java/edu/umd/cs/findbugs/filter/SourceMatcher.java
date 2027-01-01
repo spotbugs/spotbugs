@@ -21,6 +21,7 @@
 
 package edu.umd.cs.findbugs.filter;
 
+import java.io.File;
 import java.io.IOException;
 
 import org.slf4j.Logger;
@@ -68,6 +69,11 @@ public class SourceMatcher implements Matcher {
             if (!result && bugInstance.getPrimarySourceLineAnnotation().isSourceFileKnown()) {
                 bugFileName = bugInstance.getPrimarySourceLineAnnotation().getRealSourcePath();
                 result = fileName.match(bugFileName);
+
+                // on Windows the full path contains backslashes, so also accept filters written with forward slashes
+                if (!result && File.separatorChar == '\\') {
+                    result = fileName.match(bugFileName.replace('\\', '/'));
+                }
             }
         }
 
