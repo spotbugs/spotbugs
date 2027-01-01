@@ -69,7 +69,7 @@ If the ``Match`` element contains neither a ``Class`` element, nor a ``class`` /
 <Source>
 ^^^^^^^^
 
-This element matches warnings associated with a particular source file. The ``name`` attribute is used to specify the exact or regex match pattern for the source file name.
+This element matches warnings associated with a particular source file. The ``name`` attribute is used to specify the exact or regex match pattern for the source file name. If the name of the source file does not match, the pattern is compared with its full path. Use ``/`` as the separator to match paths on all platforms, including Windows.
 
 <Method>
 ^^^^^^^^
