@@ -60,6 +60,7 @@ public class MutableClasses {
             "java.util.Collections$SingletonList",
             "java.util.Collections$SingletonMap",
             "java.util.Collections$SingletonSet",
+            "java.util.Collections$UnmodifiableCollection",
             "java.util.Collections$UnmodifiableList",
             "java.util.Collections$UnmodifiableMap",
             "java.util.Collections$UnmodifiableNavigableMap",

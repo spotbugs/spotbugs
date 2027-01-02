@@ -127,6 +127,7 @@ public class FindImproperSynchronization extends OpcodeStackDetector {
         WRAPPER_IMPLEMENTATIONS.put(new MethodDescriptor(juLists, "subList", "(II)Ljava/util/List;", false), 2);
 
         IMMUTABLE_RETURNERS.addAll(Arrays.asList("Ljava/util/Arrays$ArrayList;",
+                "Ljava/util/Collections$UnmodifiableCollection;",
                 "Ljava/util/Collections$UnmodifiableList;",
                 "Ljava/util/Collections$UnmodifiableMap;",
                 "Ljava/util/Collections$UnmodifiableSortedMap;",
