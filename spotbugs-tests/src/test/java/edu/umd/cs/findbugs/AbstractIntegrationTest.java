@@ -33,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 import edu.umd.cs.findbugs.annotations.Confidence;
 import edu.umd.cs.findbugs.config.UserPreferences;
@@ -121,6 +122,11 @@ public abstract class AbstractIntegrationTest {
      * low priority threshold.
      */
     protected void performAnalysis(@SlashedClassName final String... analyzeMe) {
+        performAnalysis(engine -> {
+        }, analyzeMe);
+    }
+
+    protected void performAnalysis(Consumer<IFindBugsEngine> customize, @SlashedClassName final String... analyzeMe) {
         AnalysisRunner runner = new AnalysisRunner();
 
         final Path lib = getFindbugsTestCases().resolve("lib");
@@ -151,7 +157,7 @@ public abstract class AbstractIntegrationTest {
         Path[] paths = Arrays.stream(analyzeMe)
                 .map(AbstractIntegrationTest::getFindbugsTestCasesFile)
                 .toArray(Path[]::new);
-        bugReporter = runner.run(userPreferences, paths);
+        bugReporter = runner.run(customize, userPreferences, paths);
     }
 
     /**
