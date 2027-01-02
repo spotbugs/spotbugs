@@ -125,10 +125,14 @@ public class FindSleepWithLockHeld implements Detector {
         if (!"java.lang.Thread".equals(className)) {
             return false;
         }
+
         String methodName = ins.getMethodName(cpg);
         String signature = ins.getSignature(cpg);
 
-        return "sleep".equals(methodName) && ("(J)V".equals(signature) || "(JI)V".equals(signature));
+        return "sleep".equals(methodName)
+                && ("(J)V".equals(signature)
+                        || "(JI)V".equals(signature)
+                        || "(Ljava/time/Duration;)V".equals(signature));
     }
 
     @Override
